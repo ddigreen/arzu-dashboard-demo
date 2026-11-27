@@ -1,0 +1,92 @@
+/* Short, consistent feedback; business actions never wait for decorative motion. */
+:root {
+  --motion-fast: 160ms;
+  --motion-normal: 220ms;
+  --motion-exit: 140ms;
+  --motion-panel-enter: 360ms;
+  --motion-panel-exit: 200ms;
+  --motion-panel-ease: cubic-bezier(.22,.61,.36,1);
+  --motion-ease: cubic-bezier(.2, .7, .2, 1);
+}
+.department-stage, .department-content, .section-stage, .section-content {display: flow-root; min-width: 0;}
+.department-stage, .section-stage {overflow-anchor: none;}
+.department-stage[data-motion-phase], .section-stage[data-motion-phase] {overflow: clip; will-change: opacity, height;}
+.preview-banner {display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 16px;margin-bottom:22px;border:1px solid var(--line);border-radius:9px;background:var(--surface,#fff);color:var(--ink);}
+.preview-banner.preview-on {background:var(--accent-soft);border-color:var(--focus);}
+.preview-banner strong {display:block;font-size:12px;margin-bottom:4px;}
+.preview-banner span {display:block;font-size:11px;line-height:1.6;color:var(--muted);}
+.preview-banner .btn {flex-shrink:0;}
+.attachment-photo {margin:14px 0 20px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface,#fff);}
+.attachment-photo img {display:block;width:100%;height:auto;max-height:420px;object-fit:contain;background:var(--bg);}
+.photo-open {display:block;width:100%;padding:0;border:0;background:var(--bg);cursor:zoom-in;min-height:100px;}
+.attachment-photo .file-item {margin:0;border:0;border-top:1px solid var(--line);border-radius:0;}
+.photo-status {padding:12px 16px;margin:0;color:var(--muted);font-size:12px;line-height:1.6;}
+.photo-large img {max-height:72vh;object-fit:contain;}
+.photo-open:focus-visible {outline:3px solid var(--focus);outline-offset:-3px;}
+@media(max-width:700px) {.preview-banner {align-items:flex-start;flex-direction:column;gap:10px;}.preview-banner .btn {min-height:44px;}}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.btn, .icon-button, .nav-link, .search-button, .legend-item, .segmented button,
+      .filter-control, .input-search, .select, .upload-choice, .password-toggle,
+      .attention-item, .help-trigger, .footer-link, .coverage-strip button, .file-item button,
+      .profile, .sort-button, .stat-row, .field input, .field select, .field textarea) {
+    transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease,
+      border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease,
+      opacity var(--motion-fast) ease, transform var(--motion-fast) var(--motion-ease);
+  }
+  :is(.btn, .icon-button, .help-trigger, .password-toggle):not(:disabled):active {
+    transform: translateY(1px);
+  }
+  .nav-link .icon {transition: color var(--motion-fast) ease, transform var(--motion-fast) var(--motion-ease);}
+  tbody tr.clickable {transition: background-color var(--motion-fast) ease;}
+  :is(.chart-day .hit, .production-day .hit) {transition: fill var(--motion-fast) ease;}
+  :is(.chart-point, .production-bar) {transition: opacity var(--motion-fast) ease, fill var(--motion-fast) ease;}
+  .chart-day:focus .chart-point {opacity: 1;}
+  :is(.coverage-track i, .mini-progress i) {transition: width var(--motion-normal) var(--motion-ease), background-color var(--motion-fast) ease;}
+  .tooltip {animation: motion-fade-in var(--motion-panel-exit) var(--motion-panel-ease);}
+  .tooltip.tooltip-leaving {animation: motion-fade-out var(--motion-panel-exit) ease-in-out forwards;pointer-events:none;}
+  .chart-enter {animation: motion-chart-in var(--motion-normal) var(--motion-ease);}
+  .overlay:not(.motion-closing) {animation: motion-fade-in var(--motion-panel-enter) var(--motion-panel-ease);}
+  .overlay:not(.motion-closing) > .modal {animation: motion-modal-in var(--motion-panel-enter) var(--motion-panel-ease);}
+  .overlay:not(.motion-closing) > .drawer {animation: motion-drawer-in var(--motion-panel-enter) var(--motion-panel-ease);}
+  .overlay.motion-closing {animation: motion-fade-out var(--motion-panel-exit) ease-in-out forwards;}
+  .overlay.motion-closing > .modal {animation: motion-modal-out var(--motion-panel-exit) ease-in-out forwards;}
+  .overlay.motion-closing > .drawer {animation: motion-drawer-out var(--motion-panel-exit) ease-in-out forwards;}
+  #toast {transition: opacity var(--motion-fast) ease, transform var(--motion-normal) var(--motion-ease);}
+  :root.theme-changing :is(.btn, .icon-button, .nav-link, .help-trigger, .legend-item,
+      .segmented button, .password-toggle, .arzu-tour-button) {
+    transition: var(--theme-colors), opacity var(--motion-fast) ease,
+      transform var(--motion-fast) var(--motion-ease) !important;
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .nav-link:hover .icon {transform: translateX(2px);}
+}
+@media (max-width: 700px) and (prefers-reduced-motion: no-preference) {
+  .mobile-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 35;
+    background: #14203466; opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity var(--motion-normal) ease, visibility 0s linear var(--motion-normal);
+  }
+  .mobile-backdrop.open {
+    opacity: 1; visibility: visible; pointer-events: auto;
+    transition: opacity var(--motion-normal) ease, visibility 0s;
+  }
+  .sidebar {transition: transform var(--motion-normal) var(--motion-ease);}
+  :root.theme-changing .mobile-backdrop {
+    transition: var(--theme-colors), opacity var(--motion-normal) ease,
+      visibility 0s linear var(--motion-normal) !important;
+  }
+  :root.theme-changing .mobile-backdrop.open {
+    transition: var(--theme-colors), opacity var(--motion-normal) ease, visibility 0s !important;
+  }
+}
+@keyframes motion-fade-in {from {opacity: 0;} to {opacity: 1;}}
+@keyframes motion-fade-out {to {opacity: 0;}}
+@keyframes motion-modal-in {from {opacity: 0;transform: translateY(8px) scale(.985);} to {opacity: 1;transform: none;}}
+@keyframes motion-modal-out {to {opacity: 0;transform: translateY(5px) scale(.99);}}
+@keyframes motion-drawer-in {from {opacity: 0;transform: translateX(24px);} to {opacity: 1;transform: none;}}
+@keyframes motion-drawer-out {to {opacity: 0;transform: translateX(20px);}}
+@keyframes motion-chart-in {from {opacity: .35;} to {opacity: 1;}}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {animation: none !important;transition: none !important;scroll-behavior: auto !important;}
+}

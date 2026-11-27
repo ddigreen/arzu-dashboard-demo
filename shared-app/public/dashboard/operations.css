@@ -1,0 +1,136 @@
+.operations-card {
+  margin-block: 0 18px;
+  min-width: 0;
+  overflow: hidden;
+}
+.operations-card .card-head {
+  align-items: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.operations-table {
+  max-height: 26rem;
+  max-width: 100%;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}
+.operations-table table { min-width: 100%; }
+.operations-table thead { position: sticky; top: 0; z-index: 1; }
+.operations-table td { overflow-wrap: anywhere; }
+.operations-table td small {
+  display: block;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.operations-table .operations-number {
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.operations-empty {
+  padding: 15px 19px;
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.operations-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 12px;
+  padding: 0 20px 16px;
+}
+.operations-ledger-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding: 0 20px 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.operations-ledger-totals strong { color: var(--ink); margin-left: 4px; }
+.operations-editor {
+  min-inline-size: 0;
+  margin: 20px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.operations-editor legend { padding: 0 5px; font-weight: 700; font-size: 14px; }
+.operations-editor .section-desc { margin: 0 0 12px; }
+.operations-editor .operations-empty { padding: 5px 0 14px; }
+.operations-editor:disabled { opacity: .65; }
+.operation-list { display: grid; gap: 10px; }
+.operation-row {
+  min-width: 0;
+  display: grid;
+  gap: 9px 12px;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-raised);
+}
+.operation-row .field, .operation-row input, .operation-row select { min-width: 0; }
+.operation-row .field { margin: 0; }
+.product-conversion {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.product-create { grid-column: 1 / 3; justify-self: start; }
+.package-refresh { grid-column: 3; justify-self: end; white-space: normal; }
+.operation-total {
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.operation-total:empty { display: none; }
+.catalog-package {
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  padding: 13px;
+  border-radius: 10px;
+  margin: 18px 0;
+}
+.catalog-package legend { padding: 0 5px; font-size: 14px; font-weight: 700; }
+.package-example {
+  background: var(--surface-raised);
+  padding: 11px 13px;
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+.mass-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 16px; padding: 0 20px 19px; }
+.mass-totals > div { border-left: 3px solid var(--line); padding-left: 13px; display: grid; gap: 6px; min-width: 0; }
+.mass-totals span { font-size: 12px; color: var(--muted); }
+.mass-totals strong { font-size: 24px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.mass-totals small { font-size: 11px; color: var(--muted); line-height: 1.5; font-weight: 400; }
+.product-row { grid-template-columns: minmax(0, 1fr) minmax(94px, .43fr) auto; align-items: end; }
+.cash-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cash-row .op-remove { grid-column: 1 / -1; justify-self: end; }
+.operations-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.operations-editor [hidden], #catalog-form [hidden] { display: none !important; }
+#daily-form input[readonly] { color: var(--ink); background: var(--surface-raised); cursor: default; }
+.report-operations { margin: 16px 0; }
+.report-operations h3 { margin: 0 0 9px; font-size: 14px; }
+.report-operations .operations-table { border: 1px solid var(--line); border-radius: 9px; max-height: 19rem; }
+.history-change summary { cursor: pointer; }
+.history-change div { margin: 5px 0; overflow-wrap: anywhere; }
+@media (max-width: 620px) {
+  .operations-editor { padding: 10px; }
+  .operations-filters { padding-inline: 15px; }
+  .operations-table th, .operations-table td { padding-inline: 10px; }
+  .operations-table th { white-space: normal; min-width: 85px; }
+  .operation-row { padding: 10px; }
+  .product-row { grid-template-columns: minmax(0, 1fr) minmax(0, .7fr); }
+  .product-row > .field:first-child { grid-column: 1 / -1; }
+  .product-row .op-remove { justify-self: end; align-self: end; }
+  .product-create, .package-refresh { grid-column: 1 / -1; }
+  .catalog-package { padding: 10px; }
+  .cash-row > .field:nth-child(n+3) { grid-column: 1 / -1; }
+}

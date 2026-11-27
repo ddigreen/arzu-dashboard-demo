@@ -1,0 +1,58 @@
+/* The tour blocks interaction without changing the highlighted business content. */
+.arzu-tour-root {position:fixed;inset:0;z-index:1000;isolation:isolate;color:var(--ink,#202a38);font:inherit;--tour-action-ink:#fff;}
+.arzu-tour-blocker {position:fixed;inset:0;z-index:0;pointer-events:auto;touch-action:none;background:transparent;}
+.arzu-tour-mask {position:fixed;z-index:1;pointer-events:none;background:rgba(8,13,22,.72);}
+.arzu-tour-spotlight {position:fixed;z-index:2;pointer-events:none;border:2px solid var(--focus,#739afc);border-radius:10px;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#2459e0) 20%,transparent);}
+.arzu-tour-panel {position:fixed;z-index:3;display:flex;flex-direction:column;box-sizing:border-box;margin:0;padding:20px;min-width:0;background:var(--surface,#fff);border:1px solid var(--line,#e8ebf0);border-radius:13px;box-shadow:0 16px 48px rgba(0,0,0,.25);overflow:hidden;outline:none;}
+.arzu-tour-header {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-shrink:0;margin-bottom:8px;}
+.arzu-tour-counter {font-size:12px;font-weight:700;line-height:1.4;color:var(--muted,#7a8494);font-variant-numeric:tabular-nums;}
+.arzu-tour-copy {min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 2px 2px 0;}
+.arzu-tour-title {margin:0 0 11px;font-size:20px;font-weight:750;line-height:1.4;letter-spacing:-.3px;color:var(--ink,#202a38);overflow-wrap:anywhere;}
+.arzu-tour-body {margin:0;font-size:14px;font-weight:400;line-height:1.75;color:var(--ink,#202a38);white-space:pre-line;overflow-wrap:anywhere;}
+.arzu-tour-progress {height:3px;min-height:3px;background:var(--line,#e8ebf0);border-radius:2px;margin:19px 0 16px;overflow:hidden;flex-shrink:0;}
+.arzu-tour-progress-fill {height:100%;width:0;background:var(--accent,#2459e0);border-radius:inherit;transition:width 200ms var(--motion-ease,cubic-bezier(.2,.7,.2,1));}
+.arzu-tour-controls {display:grid;grid-template-columns:1fr 1.15fr;gap:9px;flex-shrink:0;}
+.arzu-tour-button {box-sizing:border-box;min-width:44px;min-height:44px;padding:10px 14px;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line,#e8ebf0);border-radius:7px;background:var(--surface-raised,#f4f6fa);color:var(--ink,#202a38);font-family:inherit;font-size:13px;line-height:1.3;font-weight:650;cursor:pointer;text-align:center;}
+.arzu-tour-button:hover {border-color:var(--accent,#2459e0);background:var(--accent-soft,#edf2ff);}
+.arzu-tour-button:focus-visible {outline:3px solid var(--focus,#739afc);outline-offset:2px;}
+.arzu-tour-button:disabled {cursor:default;opacity:.45;}
+.arzu-tour-next {background:var(--accent,#2459e0);border-color:var(--accent,#2459e0);color:var(--tour-action-ink);}
+.arzu-tour-next:hover {background:var(--accent,#2459e0);color:var(--tour-action-ink);filter:brightness(.95);}
+.arzu-tour-close {flex-shrink:0;width:44px;height:44px;padding:0;font-size:27px;font-weight:400;line-height:1;background:transparent;border-color:transparent;}
+.arzu-tour-skip {grid-column:1/-1;background:transparent;border-color:transparent;color:var(--muted,#7a8494);font-weight:500;padding:8px 12px;}
+.arzu-tour-skip:hover {background:var(--surface-raised,#f4f6fa);color:var(--ink,#202a38);border-color:transparent;}
+@media(prefers-reduced-motion:no-preference) {
+ .arzu-tour-mask, .arzu-tour-spotlight {animation:arzu-tour-reveal 180ms var(--motion-ease,cubic-bezier(.2,.7,.2,1));}
+ .arzu-tour-button {transition:background-color var(--motion-fast,160ms) ease,border-color var(--motion-fast,160ms) ease,color var(--motion-fast,160ms) ease,opacity var(--motion-fast,160ms) ease,transform var(--motion-fast,160ms) var(--motion-ease,cubic-bezier(.2,.7,.2,1));}
+ .arzu-tour-button:active:not(:disabled) {transform:translateY(1px);}
+}
+@keyframes arzu-tour-reveal {from {opacity:0;} to {opacity:1;}}
+:root[data-theme="dark"] .arzu-tour-root {--tour-action-ink:#101c35;}
+@media(max-width:700px) {
+ .arzu-tour-panel {padding:18px 18px 14px;border-radius:14px;}
+ .arzu-tour-title {font-size:19px;line-height:1.45;}
+ .arzu-tour-body {font-size:14px;line-height:1.75;}
+ .arzu-tour-progress {margin-top:16px;margin-bottom:13px;}
+ .arzu-tour-controls {gap:8px;}
+ .arzu-tour-button {font-size:14px;min-height:44px;}
+ .arzu-tour-skip {min-height:44px;}
+}
+@media(prefers-reduced-motion:reduce) {
+ .arzu-tour-root *, .arzu-tour-root *::before, .arzu-tour-root *::after {animation:none!important;transition:none!important;scroll-behavior:auto!important;}
+}
+
+/* Host entry point stays available alongside the existing topbar controls. */
+.topbar .tour-launch {display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:8px 10px;border:1px solid var(--line,#e8ebf0);border-radius:7px;background:var(--surface,#fff);color:var(--ink,#202a38);font-size:11px;font-weight:650;line-height:1.3;white-space:nowrap;flex-shrink:0;}
+.topbar .tour-launch > .icon {width:16px;height:16px;}
+.topbar .tour-launch:hover {background:var(--accent-soft,#edf2ff);border-color:var(--accent,#2459e0);color:var(--accent,#2459e0);}
+.topbar .tour-launch:focus-visible {outline:3px solid var(--focus,#739afc);outline-offset:2px;}
+@media(max-width:700px) {
+ header.topbar .breadcrumb {display:none;}
+ header.topbar:has(.tour-launch) {gap:10px;padding-inline:14px;}
+ .topbar .tour-launch {min-height:44px;padding:8px;font-size:13px;gap:5px;}
+}
+
+@media(max-width:420px) {
+ .topbar .tour-launch > .icon {display:none;}
+ .topbar .brand-wordmark.mobile-brand {font-size:18px;}
+}
