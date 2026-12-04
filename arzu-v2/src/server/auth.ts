@@ -1,6 +1,6 @@
 import type { Grant } from '../shared/depts';
 import { ApiError, type Env, type SessionUser, nowIso } from './core';
-import { COOKIE, SESSION_TTL_MS, randomHex, readCookie, sessionCookie, sha256Hex, verifyPassword } from './security';
+import { COOKIE, SESSION_TTL_MS, hashPassword, randomHex, readCookie, sessionCookie, sha256Hex, verifyPassword, verifyV17Password } from './security';
 
 const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS = 8;
@@ -27,17 +27,25 @@ export async function login(env: Env, request: Request, loginRaw: string, passwo
   }
   const user = await env.DB.prepare('SELECT * FROM users WHERE login = ?').bind(login).first<{
     id: string; login: string; name: string; status: string; auth_version: number;
-    password_hash: string; password_salt: string; password_iterations: number;
+    password_hash: string; password_salt: string; password_iterations: number; password_scheme: 'v2' | 'v17' | 'none';
   }>();
-  const ok = user ? await verifyPassword(password, env.AUTH_PEPPER, user) : false;
+  let ok = false;
+  if (user?.password_scheme === 'v2') ok = await verifyPassword(password, env.AUTH_PEPPER, user);
+  // A user moved from v17 signs in with the old password once; it is then stored the v2 way.
+  else if (user?.password_scheme === 'v17') ok = await verifyV17Password(password, env.AUTH_PEPPER_V17 || env.AUTH_PEPPER, user);
   if (!user || !ok || user.status !== 'active') throw new ApiError(401, 'Неверный логин или пароль.');
 
   const token = randomHex(32);
+  const upgrade = user.password_scheme === 'v17' ? await hashPassword(password, env.AUTH_PEPPER) : null;
   await env.DB.batch([
     env.DB.prepare('DELETE FROM login_attempts WHERE key = ?').bind(key),
     env.DB.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now),
     env.DB.prepare('INSERT INTO sessions (token_hash, user_id, auth_version, expires_at, created_at) VALUES (?, ?, ?, ?, ?)')
       .bind(await sha256Hex(token), user.id, user.auth_version, now + SESSION_TTL_MS, now),
+    ...(upgrade ? [env.DB.prepare(
+      `UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ?, password_scheme = 'v2'
+       WHERE id = ? AND password_scheme = 'v17' AND password_hash = ?`,
+    ).bind(upgrade.hash, upgrade.salt, upgrade.iterations, user.id, user.password_hash)] : []),
   ]);
   const me: SessionUser = { id: user.id, login: user.login, name: user.name, grants: await loadGrants(env.DB, user.id) };
   return { me, cookie: sessionCookie(request.url, token, SESSION_TTL_MS / 1000) };

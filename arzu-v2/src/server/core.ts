@@ -4,6 +4,8 @@ export interface Env {
   DB: D1Database;
   ASSETS?: Fetcher;
   AUTH_PEPPER: string;
+  /** Secret of the old ARZU v17 site; needed only while moved users still have v17 password hashes. */
+  AUTH_PEPPER_V17?: string;
   APP_TIMEZONE?: string;
 }
 

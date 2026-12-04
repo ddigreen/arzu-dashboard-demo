@@ -374,13 +374,16 @@ export function OverviewPage() {
                   <tr key={i.itemId}>
                     <td>{i.label}</td><td className="num">{formatCount(i.pieces)}</td>
                     <td className="num">{i.weightMg !== null ? formatMgAsKg(i.weightMg) : <span className="muted">неизв.</span>}</td>
-                    <td className="num">{formatTiyn(i.revenueTiyn)}</td>
-                    <td className="num">{i.pieces ? formatTiyn(Math.round(i.revenueTiyn / i.pieces)) : '—'}</td>
+                    <td className="num">{i.unpricedPieces === i.pieces && !i.revenueTiyn ? '—' : formatTiyn(i.revenueTiyn)}{i.unpricedPieces > 0 && ' *'}</td>
+                    <td className="num">{i.priceTiyn !== null ? formatTiyn(i.priceTiyn) : '—'}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          {sl.byItem.some(i => i.unpricedPieces > 0) && (
+            <p className="muted small">* Часть штук продана без суммы по позиции: в v17 выручка вводилась одной суммой на день, она — в строке «Продукция без разбивки (v17)». Цена за штуку посчитана только по строкам с суммой.</p>
+          )}
         </section>
       )}
       {w && warehouseOption && dates.length > 1 && (

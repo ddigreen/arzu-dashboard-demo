@@ -6,3 +6,9 @@ seed/dev-users.local.json
 *.log
 .DS_Store
 seed/.seed-local.sql
+
+# ARZU v17 exports and the generated import file hold names and password hashes
+/import-v17*.sql
+/v17-*.sql
+/v17-*.sqlite
+/v17-*.json

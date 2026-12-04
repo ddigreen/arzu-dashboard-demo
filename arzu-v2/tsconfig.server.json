@@ -4,5 +4,5 @@
     "lib": ["es2023"],
     "types": ["@cloudflare/workers-types"]
   },
-  "include": ["src/server", "src/shared"]
+  "include": ["src/server", "src/shared", "src/import"]
 }

@@ -1,2 +1,4 @@
 # Copy to .dev.vars (ignored by git). At least 16 random characters.
 AUTH_PEPPER=replace-with-a-long-random-secret
+# Only after moving data from ARZU v17: the v17 secret (ARZU_AUTH_PEPPER there), so people keep their passwords.
+# AUTH_PEPPER_V17=

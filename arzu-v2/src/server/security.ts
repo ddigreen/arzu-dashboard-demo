@@ -40,14 +40,34 @@ export async function hashPassword(password: string, pepper: string, saltHex = r
   return { hash: toHex(bits), salt: saltHex, iterations };
 }
 
-export async function verifyPassword(
-  password: string, pepper: string, record: { password_hash: string; password_salt: string; password_iterations: number },
-): Promise<boolean> {
-  const { hash } = await hashPassword(password, pepper, record.password_salt, record.password_iterations);
-  if (hash.length !== record.password_hash.length) return false;
+interface PasswordRecord { password_hash: string; password_salt: string; password_iterations: number }
+
+function sameHex(a: string, b: string): boolean {
+  if (!b || a.length !== b.length) return false;
   let diff = 0;
-  for (let i = 0; i < hash.length; i++) diff |= hash.charCodeAt(i) ^ record.password_hash.charCodeAt(i);
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
+}
+
+export async function verifyPassword(password: string, pepper: string, record: PasswordRecord): Promise<boolean> {
+  const { hash } = await hashPassword(password, pepper, record.password_salt, record.password_iterations);
+  return sameHex(hash, record.password_hash);
+}
+
+/**
+ * Checks a hash brought over from ARZU v17: there the HMAC result was written as a lowercase hex
+ * string and that string's bytes were the PBKDF2 key. Used only until the user's first login.
+ */
+export async function verifyV17Password(password: string, pepper: string, record: PasswordRecord): Promise<boolean> {
+  if (!pepper || !/^([a-f0-9]{2})+$/.test(record.password_salt)) return false;
+  if (!Number.isSafeInteger(record.password_iterations) || record.password_iterations < 1 || record.password_iterations > PBKDF2_ITERATIONS) return false;
+  const hmac = await crypto.subtle.importKey('raw', enc.encode(pepper), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const prepared = toHex(await crypto.subtle.sign('HMAC', hmac, enc.encode(password)));
+  const material = await crypto.subtle.importKey('raw', enc.encode(prepared), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: fromHex(record.password_salt) as BufferSource, iterations: record.password_iterations }, material, 256,
+  );
+  return sameHex(toHex(bits), record.password_hash);
 }
 
 export function readCookie(header: string | null, name: string): string | null {

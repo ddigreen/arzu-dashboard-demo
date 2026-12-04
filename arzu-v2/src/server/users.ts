@@ -26,14 +26,15 @@ const describe = (grants: Grant[]) => grants.map(g => `${g.permission}:${g.dept}
 
 export async function listUsers(db: D1Database): Promise<UserRecord[]> {
   const [users, grants] = await db.batch([
-    db.prepare('SELECT id, login, name, status, version FROM users ORDER BY name'),
+    db.prepare(`SELECT id, login, name, status, version, password_scheme <> 'none' AS hasPassword FROM users ORDER BY name`),
     db.prepare('SELECT user_id, permission, dept FROM grants'),
   ]);
   const byUser = new Map<string, Grant[]>();
   for (const g of grants.results as Array<Grant & { user_id: string }>) {
     byUser.set(g.user_id, [...(byUser.get(g.user_id) ?? []), { permission: g.permission, dept: g.dept }]);
   }
-  return (users.results as Array<Omit<UserRecord, 'grants'>>).map(u => ({ ...u, grants: byUser.get(u.id) ?? [] }));
+  return (users.results as Array<Omit<UserRecord, 'grants' | 'hasPassword'> & { hasPassword: number }>)
+    .map(u => ({ ...u, hasPassword: u.hasPassword === 1, grants: byUser.get(u.id) ?? [] }));
 }
 
 export async function createUser(env: Env, actor: SessionUser, input: z.infer<typeof userCreateSchema>) {
@@ -58,10 +59,13 @@ export async function createUser(env: Env, actor: SessionUser, input: z.infer<ty
 
 export async function updateUser(env: Env, actor: SessionUser, id: string, input: z.infer<typeof userUpdateSchema>) {
   const db = env.DB;
-  const current = await db.prepare('SELECT id, login, name, status, version FROM users WHERE id = ?').bind(id)
-    .first<{ id: string; login: string; name: string; status: string; version: number }>();
+  const current = await db.prepare('SELECT id, login, name, status, version, password_scheme FROM users WHERE id = ?').bind(id)
+    .first<{ id: string; login: string; name: string; status: string; version: number; password_scheme: string }>();
   if (!current) throw notFound('Пользователь не найден.');
   if (current.version !== input.baseVersion) throw conflict('Профиль уже изменён другим администратором. Откройте его заново.');
+  if (input.status === 'active' && current.password_scheme === 'none' && input.password === null) {
+    throw badRequest('У сотрудника ещё нет пароля. Задайте пароль, чтобы включить доступ.');
+  }
   const before = await loadGrants(db, id);
   const grants = normalizeGrants(input.grants);
   const accessChanged = input.login !== current.login || input.status !== current.status
@@ -74,7 +78,7 @@ export async function updateUser(env: Env, actor: SessionUser, id: string, input
   ];
   if (input.password !== null) {
     const { hash, salt, iterations } = await hashPassword(input.password, env.AUTH_PEPPER);
-    statements.push(db.prepare('UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ? WHERE id = ?')
+    statements.push(db.prepare(`UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ?, password_scheme = 'v2' WHERE id = ?`)
       .bind(hash, salt, iterations, id));
   }
   statements.push(

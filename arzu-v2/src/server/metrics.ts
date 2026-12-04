@@ -76,15 +76,25 @@ async function salesByItem(db: D1Database, from: string, to: string): Promise<Sa
   const { results } = await db.prepare(
     `SELECT l.item_id, MAX(l.item_name) AS name, MAX(l.item_variant) AS variant, SUM(l.pieces) AS pieces,
        CASE WHEN SUM(CASE WHEN l.weight_mg IS NULL THEN 1 ELSE 0 END) = 0 THEN SUM(l.weight_mg) END AS weight_mg,
-       SUM(l.amount_tiyn) AS revenue
+       SUM(l.amount_tiyn) AS revenue,
+       -- Price per piece only from lines that have both a quantity and a sum (days moved from v17
+       -- had one revenue sum per day, so their product lines carry no amount).
+       SUM(CASE WHEN l.amount_tiyn IS NOT NULL THEN l.pieces END) AS priced_pieces,
+       SUM(CASE WHEN l.pieces IS NOT NULL THEN l.amount_tiyn END) AS priced_revenue,
+       SUM(CASE WHEN l.amount_tiyn IS NULL THEN l.pieces END) AS unpriced_pieces
      FROM sales_lines l JOIN reports r ON r.id = l.report_id
      WHERE r.dept = 'sales' AND r.status = 'approved' AND r.date BETWEEN ? AND ?
      GROUP BY l.item_id ORDER BY revenue DESC LIMIT 12`,
   ).bind(from, to).all<Record<string, number | string | null>>();
-  return results.map(r => ({
-    itemId: r.item_id as string, label: r.variant ? `${r.name} · ${r.variant}` : (r.name as string),
-    pieces: (r.pieces as number) ?? 0, weightMg: (r.weight_mg as number | null) ?? null, revenueTiyn: (r.revenue as number) ?? 0,
-  }));
+  return results.map(r => {
+    const pricedPieces = (r.priced_pieces as number | null) ?? 0;
+    return {
+      itemId: r.item_id as string, label: r.variant ? `${r.name} · ${r.variant}` : (r.name as string),
+      pieces: (r.pieces as number) ?? 0, weightMg: (r.weight_mg as number | null) ?? null, revenueTiyn: (r.revenue as number) ?? 0,
+      unpricedPieces: (r.unpriced_pieces as number | null) ?? 0,
+      priceTiyn: pricedPieces > 0 ? Math.round(((r.priced_revenue as number | null) ?? 0) / pricedPieces) : null,
+    };
+  });
 }
 
 /** Warehouse ledger up to `to`, starting early enough to include each material's last count before `from`. */

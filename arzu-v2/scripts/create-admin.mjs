@@ -1,4 +1,5 @@
-// Creates the first administrator in the production (or local) database.
+// Creates the first administrator in the production (or local) database, or — if the login already
+// exists (e.g. moved from v17) — gives that user a new password and administrator rights.
 //   AUTH_PEPPER=<the same secret as on the server> node scripts/create-admin.mjs --login admin --name "Администратор" --remote
 // Prints a generated password once; change it after the first login.
 import { execFileSync } from 'node:child_process';
@@ -26,8 +27,11 @@ const { hash, salt, iterations } = await hashPassword(password, pepper);
 const id = 'u_' + randomUUID().replace(/-/g, '');
 const now = new Date().toISOString();
 const q = v => `'${String(v).replace(/'/g, "''")}'`;
-const sql = `INSERT INTO users (id, login, name, password_hash, password_salt, password_iterations, status, auth_version, version, created_at, updated_at)
-VALUES (${q(id)}, ${q(login)}, ${q(name)}, ${q(hash)}, ${q(salt)}, ${iterations}, 'active', 1, 1, ${q(now)}, ${q(now)});
-INSERT INTO grants (user_id, permission, dept) VALUES (${q(id)}, 'admin', '*');`;
+const sql = `INSERT INTO users (id, login, name, password_hash, password_salt, password_iterations, password_scheme, status, auth_version, version, created_at, updated_at)
+VALUES (${q(id)}, ${q(login)}, ${q(name)}, ${q(hash)}, ${q(salt)}, ${iterations}, 'v2', 'active', 1, 1, ${q(now)}, ${q(now)})
+ON CONFLICT(login) DO UPDATE SET password_hash = excluded.password_hash, password_salt = excluded.password_salt,
+  password_iterations = excluded.password_iterations, password_scheme = 'v2', status = 'active',
+  auth_version = users.auth_version + 1, version = users.version + 1, updated_at = excluded.updated_at;
+INSERT OR IGNORE INTO grants (user_id, permission, dept) SELECT id, 'admin', '*' FROM users WHERE login = ${q(login)};`;
 execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', remote ? '--remote' : '--local', '--command', sql], { stdio: 'inherit' });
-console.log(`\nAdministrator "${login}" created. One-time password: ${password}\nLog in and set a new password in «Пользователи».`);
+console.log(`\nAdministrator "${login}" is ready. One-time password: ${password}\nLog in and set a new password in «Пользователи».`);

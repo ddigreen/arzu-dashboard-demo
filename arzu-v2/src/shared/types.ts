@@ -255,6 +255,10 @@ export interface SalesByItem {
   pieces: number;
   weightMg: number | null;
   revenueTiyn: number;
+  /** Pieces sold on lines without a sum (days moved from v17 with one revenue sum per day). */
+  unpricedPieces: number;
+  /** Average price per piece over lines that have both a quantity and a sum. */
+  priceTiyn: number | null;
 }
 
 export interface SalesMetrics {
@@ -344,6 +348,8 @@ export interface UserRecord {
   name: string;
   status: 'active' | 'disabled';
   version: number;
+  /** False for people moved from v17 without a password: the administrator sets one. */
+  hasPassword: boolean;
   grants: Grant[];
 }
 

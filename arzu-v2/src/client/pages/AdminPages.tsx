@@ -126,7 +126,8 @@ function UserDialog({ user, onClose, onSaved }: { user: UserRecord | null; onClo
         </Field>
       </div>
       <div className="row-2">
-        <Field label={user ? 'Новый пароль' : 'Пароль'} htmlFor="u-pass" hint={user ? 'Оставьте пустым, чтобы не менять' : 'Не короче 9 символов'}>
+        <Field label={user ? 'Новый пароль' : 'Пароль'} htmlFor="u-pass"
+          hint={!user ? 'Не короче 9 символов' : user.hasPassword ? 'Оставьте пустым, чтобы не менять' : 'Пароля ещё нет — задайте, чтобы сотрудник мог войти'}>
           <input id="u-pass" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password" />
         </Field>
         {user && (
@@ -197,7 +198,7 @@ export function UsersPage() {
               {users.map(u => (
                 <tr key={u.id} tabIndex={0} onClick={() => setEditing(u)} onKeyDown={e => { if (e.key === 'Enter') setEditing(u); }}>
                   <td>{u.name}</td><td>{u.login}</td><td>{describeGrants(u.grants)}</td>
-                  <td>{u.status === 'active' ? 'Активен' : 'Отключён'}</td>
+                  <td>{u.status === 'active' ? 'Активен' : 'Отключён'}{!u.hasPassword && <span className="muted"> · пароль не задан</span>}</td>
                 </tr>
               ))}
             </tbody>
