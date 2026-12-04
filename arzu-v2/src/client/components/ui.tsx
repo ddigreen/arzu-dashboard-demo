@@ -1,0 +1,165 @@
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { NumberError, parseCount, parseScaled, scaledToInput } from '../../shared/numbers';
+import { STATUS_LABEL, type ReportStatus } from '../../shared/types';
+
+export function StatusBadge({ status }: { status: ReportStatus }) {
+  return <span className={`badge badge-${status}`}>{STATUS_LABEL[status]}</span>;
+}
+
+export function Banner({ tone = 'info', children, action }: { tone?: 'info' | 'warn' | 'error' | 'ok'; children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className={`banner banner-${tone}`} role={tone === 'error' ? 'alert' : 'status'}>
+      <div className="banner-text">{children}</div>
+      {action && <div className="banner-action">{action}</div>}
+    </div>
+  );
+}
+
+export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="empty">
+      <p className="empty-title">{title}</p>
+      {children && <div className="empty-text">{children}</div>}
+    </div>
+  );
+}
+
+export function Field({ label, hint, error, children, htmlFor }: {
+  label: string; hint?: ReactNode; error?: string | null; children: ReactNode; htmlFor?: string;
+}) {
+  const message = error ? <span className="field-error">{error}</span> : hint ? <span className="field-hint">{hint}</span> : null;
+  if (!htmlFor) {
+    // No explicit id: wrap the control so the label is still associated with it.
+    return (
+      <label className={`field${error ? ' field-invalid' : ''}`}>
+        <span className="field-label">{label}</span>
+        {children}
+        {message}
+      </label>
+    );
+  }
+  return (
+    <div className={`field${error ? ' field-invalid' : ''}`}>
+      <label className="field-label" htmlFor={htmlFor}>{label}</label>
+      {children}
+      {message}
+    </div>
+  );
+}
+
+/**
+ * Text input for exact decimals. Keeps what the person typed ("45," while typing)
+ * and reports a value only when it parses. Empty = unknown (null), not zero.
+ */
+export function NumberInput({ value, onChange, scale = 0, label, hint, suffix, disabled, placeholder }: {
+  value: number | null; onChange: (v: number | null) => void; scale?: number; label: string; hint?: ReactNode;
+  suffix?: string; disabled?: boolean; placeholder?: string;
+}) {
+  const id = useId();
+  const [text, setText] = useState(scaledToInput(value, scale));
+  const [error, setError] = useState<string | null>(null);
+  const parse = (t: string) => (scale === 0 ? parseCount(t, label) : parseScaled(t, scale, label));
+  useEffect(() => {
+    // Follow external changes without clobbering what is being typed.
+    let current: number | null = null;
+    try { current = parse(text); } catch { current = NaN as unknown as number; }
+    if (current !== value) setText(scaledToInput(value, scale));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  return (
+    <Field label={label} hint={hint} error={error} htmlFor={id}>
+      <div className="input-suffix">
+        <input
+          id={id} inputMode={scale ? 'decimal' : 'numeric'} autoComplete="off" value={text} disabled={disabled}
+          placeholder={placeholder}
+          onChange={e => {
+            setText(e.target.value);
+            try {
+              const v = parse(e.target.value);
+              setError(null);
+              onChange(v);
+            } catch (err) {
+              setError(err instanceof NumberError ? err.message : 'Неверное число.');
+            }
+          }}
+        />
+        {suffix && <span className="suffix">{suffix}</span>}
+      </div>
+    </Field>
+  );
+}
+
+export function Modal({ title, onClose, children, footer, wide }: {
+  title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    const first = ref.current?.querySelector<HTMLElement>('input, select, textarea, button:not(.modal-close)');
+    (first ?? ref.current)?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    document.body.classList.add('modal-open');
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.classList.remove('modal-open');
+      previous?.focus?.();
+    };
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className={`modal${wide ? ' modal-wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId} ref={ref} tabIndex={-1}>
+        <header className="modal-head">
+          <h2 id={titleId}>{title}</h2>
+          <button type="button" className="modal-close" onClick={onClose} aria-label="Закрыть">×</button>
+        </header>
+        <div className="modal-body">{children}</div>
+        {footer && <footer className="modal-foot">{footer}</footer>}
+      </div>
+    </div>
+  );
+}
+
+export function Confirm({ title, text, reasonLabel, confirmLabel, danger, onConfirm, onClose }: {
+  title: string; text?: ReactNode; reasonLabel?: string; confirmLabel: string; danger?: boolean;
+  onConfirm: (reason: string) => Promise<void>; onClose: () => void;
+}) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const id = useId();
+  return (
+    <Modal title={title} onClose={onClose} footer={
+      <>
+        <button type="button" className="btn" onClick={onClose}>Отмена</button>
+        <button type="button" className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`} disabled={busy || (!!reasonLabel && reason.trim().length < 3)}
+          onClick={async () => {
+            setBusy(true); setError(null);
+            try { await onConfirm(reason.trim()); onClose(); } catch (e) { setError(e instanceof Error ? e.message : 'Ошибка'); setBusy(false); }
+          }}>{busy ? 'Подождите…' : confirmLabel}</button>
+      </>
+    }>
+      {text && <div className="modal-text">{text}</div>}
+      {reasonLabel && (
+        <Field label={reasonLabel} htmlFor={id} error={error}>
+          <textarea id={id} rows={3} value={reason} onChange={e => setReason(e.target.value)} maxLength={500} />
+        </Field>
+      )}
+      {!reasonLabel && error && <Banner tone="error">{error}</Banner>}
+    </Modal>
+  );
+}
+
+export function Segmented<T extends string>({ value, options, onChange, label }: {
+  value: T; options: Array<{ value: T; label: string }>; onChange: (v: T) => void; label: string;
+}) {
+  return (
+    <div className="segmented" role="radiogroup" aria-label={label}>
+      {options.map(o => (
+        <button key={o.value} type="button" role="radio" aria-checked={o.value === value}
+          className={o.value === value ? 'active' : ''} onClick={() => onChange(o.value)}>{o.label}</button>
+      ))}
+    </div>
+  );
+}

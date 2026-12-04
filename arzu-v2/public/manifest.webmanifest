@@ -1,0 +1,10 @@
+{
+  "name": "ARZU · учёт Та-мак",
+  "short_name": "ARZU",
+  "lang": "ru",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f7fa",
+  "theme_color": "#1d2127",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

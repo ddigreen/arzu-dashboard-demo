@@ -1,0 +1,493 @@
+import type { Dept, Grant } from './depts';
+
+export type ReportStatus = 'draft' | 'submitted' | 'returned' | 'approved' | 'superseded';
+
+export const STATUS_LABEL: Record<ReportStatus, string> = {
+  draft: 'Черновик',
+  submitted: 'На проверке',
+  returned: 'Возвращён',
+  approved: 'Подтверждён',
+  superseded: 'Заменён исправлением',
+};
+
+export interface Me {
+  id: string;
+  login: string;
+  name: string;
+  grants: Grant[];
+}
+
+export interface ItemUnit {
+  unit: string;
+  piecesPerUnit: number;
+}
+
+export interface Item {
+  id: string;
+  kind: 'finished' | 'material';
+  name: string;
+  variant: string | null;
+  sku: string | null;
+  mgPerPiece: number | null;
+  /** Raw materials only: minimum stock in grams. */
+  minStockG: number | null;
+  status: 'active' | 'archived';
+  version: number;
+  units: ItemUnit[];
+}
+
+/** Line as stored: inputs plus the snapshot taken when the line was added. */
+export interface ProductionLine {
+  id: string;
+  itemId: string;
+  itemName: string;
+  itemVariant: string | null;
+  unit: string;
+  piecesPerUnit: number;
+  qty: number | null;
+  pieces: number | null;
+  mgPerPiece: number | null;
+  weightMg: number | null;
+}
+
+/** Raw material movement for one day. Counted = physical count at day end (null = not counted). */
+export interface WarehouseLine {
+  id: string;
+  itemId: string;
+  itemName: string;
+  itemVariant: string | null;
+  receivedG: number | null;
+  issuedG: number | null;
+  countedG: number | null;
+}
+
+/** A sale: same packaging snapshot as production plus the amount of the line. */
+export interface SalesLine extends ProductionLine {
+  amountTiyn: number | null;
+  customer: string | null;
+}
+
+export interface CashOperation {
+  id: string;
+  direction: 'in' | 'out' | 'transfer';
+  amountTiyn: number | null;
+  purpose: string;
+  counterparty: string | null;
+  isOpex: boolean;
+  /** Optional expense/income category; the accountant may classify it later. */
+  articleId?: string | null;
+}
+
+export interface ProductionData {
+  noActivity: boolean;
+  note: string | null;
+  defectPieces: number | null;
+  rawUsedG: number | null;
+  lines: Array<Pick<ProductionLine, 'id' | 'itemId' | 'unit' | 'qty'>>;
+}
+
+export interface FinanceData {
+  noActivity: boolean;
+  note: string | null;
+  operations: CashOperation[];
+}
+
+export interface WarehouseData {
+  noActivity: boolean;
+  note: string | null;
+  lines: Array<Pick<WarehouseLine, 'id' | 'itemId' | 'receivedG' | 'issuedG' | 'countedG'>>;
+}
+
+export interface SalesData {
+  noActivity: boolean;
+  note: string | null;
+  lines: Array<Pick<SalesLine, 'id' | 'itemId' | 'unit' | 'qty' | 'amountTiyn' | 'customer'>>;
+}
+
+export type DraftData = ProductionData | FinanceData | WarehouseData | SalesData | AccountingData;
+
+export interface ReportTotals {
+  /** Production or sales pieces, depending on the department. */
+  pieces: number | null;
+  weightMg: number | null;
+  piecesWithoutWeight: number;
+  revenueTiyn: number;
+  receivedG: number;
+  issuedG: number;
+  countedLines: number;
+  expenseTiyn: number;
+  otherIncomeTiyn: number;
+  inflowTiyn: number;
+  outflowTiyn: number;
+  opexTiyn: number;
+  transferTiyn: number;
+}
+
+export interface Report {
+  id: string;
+  dept: Dept;
+  date: string;
+  revisionNo: number;
+  supersedesId: string | null;
+  status: ReportStatus;
+  version: number;
+  lastClientMutation: string | null;
+  noActivity: boolean;
+  note: string | null;
+  defectPieces: number | null;
+  rawUsedG: number | null;
+  correctionReason: string | null;
+  returnReason: string | null;
+  createdByName: string | null;
+  updatedByName: string | null;
+  submittedByName: string | null;
+  submittedAt: string | null;
+  reviewedByName: string | null;
+  reviewedAt: string | null;
+  updatedAt: string;
+  lines: ProductionLine[];
+  operations: CashOperation[];
+  warehouseLines: WarehouseLine[];
+  salesLines: SalesLine[];
+  accountingLines: AccountingLine[];
+  totals: ReportTotals;
+}
+
+/** What the daily form needs for one department and date. */
+export interface DayView {
+  dept: Dept;
+  date: string;
+  today: string;
+  open: Report | null;
+  approved: Report | null;
+}
+
+export interface ReportSummary {
+  id: string;
+  dept: Dept;
+  date: string;
+  revisionNo: number;
+  status: ReportStatus;
+  noActivity: boolean;
+  submittedByName: string | null;
+  submittedAt: string | null;
+  updatedAt: string;
+  totals: ReportTotals;
+}
+
+export interface HistoryEvent {
+  id: string;
+  at: string;
+  actorName: string | null;
+  action: string;
+  detail: string | null;
+}
+
+export interface Coverage {
+  expected: number;
+  approved: number;
+  missingDates: string[];
+}
+
+export interface ProductionDay {
+  date: string;
+  reported: boolean;
+  produced: number | null;
+  defect: number | null;
+  rawUsedG: number | null;
+  weightMg: number | null;
+  plan: number | null;
+}
+
+export interface ProductionMetrics {
+  coverage: Coverage;
+  produced: number | null;
+  defect: number | null;
+  defectRatePct: number | null;
+  rawUsedG: number | null;
+  weightKnownMg: number | null;
+  piecesWithoutWeight: number;
+  planAllDays: number | null;
+  planReportedDays: number | null;
+  planFactPct: number | null;
+  days: ProductionDay[];
+}
+
+export interface FinanceDay {
+  date: string;
+  reported: boolean;
+  inflow: number | null;
+  outflow: number | null;
+  balance: number | null;
+}
+
+export interface CashBalance {
+  valueTiyn: number | null;
+  asOf: string;
+  openingDate: string | null;
+  reason: string | null;
+  /** Last balance that is fully backed by approved reports (end of that day). */
+  lastKnownTiyn: number | null;
+  lastKnownDate: string | null;
+}
+
+export interface FinanceMetrics {
+  coverage: Coverage;
+  inflowTiyn: number | null;
+  outflowTiyn: number | null;
+  opexTiyn: number | null;
+  transferTiyn: number | null;
+  netTiyn: number | null;
+  balance: CashBalance;
+  days: FinanceDay[];
+}
+
+export interface SalesDay {
+  date: string;
+  reported: boolean;
+  soldPieces: number | null;
+  revenueTiyn: number | null;
+}
+
+export interface SalesByItem {
+  itemId: string;
+  label: string;
+  pieces: number;
+  weightMg: number | null;
+  revenueTiyn: number;
+}
+
+export interface SalesMetrics {
+  coverage: Coverage;
+  soldPieces: number | null;
+  soldWeightMg: number | null;
+  piecesWithoutWeight: number;
+  revenueTiyn: number | null;
+  days: SalesDay[];
+  byItem: SalesByItem[];
+}
+
+export interface MaterialStock {
+  itemId: string;
+  label: string;
+  stockG: number | null;
+  lastKnownG: number | null;
+  lastKnownDate: string | null;
+  minStockG: number | null;
+  belowMin: boolean | null;
+  reason: string | null;
+}
+
+export interface StockDiscrepancy {
+  date: string;
+  itemId: string;
+  label: string;
+  bookG: number;
+  countedG: number;
+  diffG: number;
+}
+
+export interface WarehouseDay {
+  date: string;
+  reported: boolean;
+  receivedG: number | null;
+  issuedG: number | null;
+  stockG: number | null;
+}
+
+export interface WarehouseMetrics {
+  coverage: Coverage;
+  receivedG: number | null;
+  issuedG: number | null;
+  discrepancyG: number | null;
+  discrepancies: StockDiscrepancy[];
+  materials: MaterialStock[];
+  totalStockG: number | null;
+  days: WarehouseDay[];
+}
+
+/** Raw material issued by the warehouse vs used according to production, same days only. */
+export interface RawCheck {
+  days: number;
+  issuedG: number;
+  usedG: number;
+  diffG: number;
+}
+
+export interface Metrics {
+  from: string;
+  to: string;
+  production: ProductionMetrics | null;
+  finance: FinanceMetrics | null;
+  sales: SalesMetrics | null;
+  warehouse: WarehouseMetrics | null;
+  rawCheck: RawCheck | null;
+}
+
+export interface PlanEntry {
+  effectiveFrom: string;
+  dailyPieces: number | null;
+  setByName: string | null;
+  setAt: string;
+}
+
+export interface CashOpening {
+  date: string;
+  amountTiyn: number;
+  setByName: string | null;
+  setAt: string;
+}
+
+export interface UserRecord {
+  id: string;
+  login: string;
+  name: string;
+  status: 'active' | 'disabled';
+  version: number;
+  grants: Grant[];
+}
+
+export interface Pulse {
+  queue: number;
+  changedAt: string | null;
+}
+
+// ---------------- tasks ----------------
+
+export type TaskStatus = 'draft' | 'published' | 'done' | 'cancelled';
+
+export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
+  draft: 'Черновик',
+  published: 'В работе',
+  done: 'Выполнено',
+  cancelled: 'Отменено',
+};
+
+export interface TaskLine {
+  id: string;
+  itemId: string;
+  itemName: string;
+  itemVariant: string | null;
+  unit: string;
+  piecesPerUnit: number;
+  qty: number;
+  pieces: number;
+  /** Output counted towards this line from approved reports. */
+  doneApprovedPieces: number;
+  /** Output from reports that are not approved yet. */
+  donePendingPieces: number;
+}
+
+export interface Task {
+  id: string;
+  dept: Dept;
+  title: string;
+  note: string | null;
+  startDate: string;
+  dueDate: string | null;
+  assigneeId: string | null;
+  assigneeName: string | null;
+  status: TaskStatus;
+  version: number;
+  createdByName: string | null;
+  publishedAt: string | null;
+  closedAt: string | null;
+  closedByName: string | null;
+  lines: TaskLine[];
+  overdue: boolean;
+  /** All lines fully covered by approved output. */
+  complete: boolean;
+}
+
+// ---------------- accounting ----------------
+
+export interface Article {
+  id: string;
+  name: string;
+  kind: 'expense' | 'income';
+  status: 'active' | 'archived';
+  position: number;
+  version: number;
+}
+
+export interface AccountingLine {
+  id: string;
+  articleId: string;
+  articleName: string;
+  articleKind: 'expense' | 'income';
+  amountTiyn: number | null;
+  comment: string | null;
+}
+
+export interface AccountingData {
+  noActivity: boolean;
+  note: string | null;
+  lines: Array<Pick<AccountingLine, 'id' | 'articleId' | 'amountTiyn' | 'comment'>>;
+}
+
+export interface Counterparty {
+  id: string;
+  name: string;
+  bin: string | null;
+  kind: 'customer' | 'supplier' | 'both';
+  openingDebtTiyn: number;
+  openingDate: string | null;
+  status: 'active' | 'archived';
+  version: number;
+}
+
+export interface PnlArticle { articleId: string; name: string; amountTiyn: number }
+
+export interface PnlMonth {
+  month: string;
+  revenueTiyn: number | null;
+  revenueDays: { expected: number; approved: number };
+  otherIncomeTiyn: number | null;
+  expensesTiyn: number | null;
+  expenses: PnlArticle[];
+  /** approved = expenses are final; pending = report not approved yet; missing = no report. */
+  accrualStatus: 'approved' | 'pending' | 'missing';
+  profitTiyn: number | null;
+  marginPct: number | null;
+  /** Why profit is not shown yet (missing sales days, monthly report not approved). */
+  incompleteReason: string | null;
+}
+
+export interface CashflowArticle { articleId: string | null; name: string; inflowTiyn: number; outflowTiyn: number }
+
+export interface CashflowOperation {
+  reportId: string;
+  opId: string;
+  date: string;
+  direction: 'in' | 'out' | 'transfer';
+  amountTiyn: number;
+  purpose: string;
+  counterparty: string | null;
+  articleId: string | null;
+}
+
+export interface Cashflow {
+  month: string;
+  openingTiyn: number | null;
+  closingTiyn: number | null;
+  balanceReason: string | null;
+  inflowTiyn: number;
+  outflowTiyn: number;
+  daysApproved: number;
+  daysExpected: number;
+  byArticle: CashflowArticle[];
+  operations: CashflowOperation[];
+}
+
+export interface Receivable {
+  key: string;
+  name: string;
+  counterpartyId: string | null;
+  bin: string | null;
+  openingTiyn: number;
+  salesTiyn: number;
+  paidTiyn: number;
+  debtTiyn: number;
+  lastSale: string | null;
+  lastPayment: string | null;
+}

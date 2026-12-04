@@ -1,0 +1,285 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { DEPT_LABEL, LIVE_DEPTS, deptsWith, type Dept } from '../../shared/depts';
+import { addDays, formatDateLong, formatDateShort } from '../../shared/dates';
+import { accountingProblems, financeProblems, productionProblems, salesProblems, warehouseProblems } from '../../shared/rules';
+import type {
+  AccountingData, Article, Counterparty, DayView, FinanceData, HistoryEvent, Item, MaterialStock, ProductionData, SalesData,
+  WarehouseData,
+} from '../../shared/types';
+import { AccountingForm } from '../components/AccountingForm';
+import { api, errorText } from '../api';
+import { FinanceForm } from '../components/FinanceForm';
+import { History } from '../components/History';
+import { ItemDialog } from '../components/ItemDialog';
+import { ProductionForm, productionTotals } from '../components/ProductionForm';
+import { SalesForm } from '../components/SalesForm';
+import { type TaskFill, TasksPanel } from '../components/TasksPanel';
+import { WarehouseForm } from '../components/WarehouseForm';
+import { Banner, Confirm, StatusBadge } from '../components/ui';
+import { cacheGet, cacheSet, newLineId } from '../offline';
+import { useSession } from '../session';
+import { type SyncState, useDraftEditor } from '../useDraftEditor';
+
+const SYNC_TEXT: Record<SyncState, string> = {
+  loading: 'Загружаем…',
+  saved: 'Сохранено на сервере',
+  pending: 'Сохранено на телефоне, отправляем…',
+  saving: 'Отправляем на сервер…',
+  offline: 'Нет связи. Сохранено на телефоне — отправим, когда появится сеть',
+  conflict: 'Нужно выбрать версию',
+  error: 'Не сохранено на сервере',
+  locked: 'Только просмотр',
+};
+
+export function ReportPage() {
+  const { me, today } = useSession();
+  const depts = deptsWith(me.grants, 'enter').filter(d => LIVE_DEPTS.includes(d));
+  const [dept, setDept] = useState<Dept | null>(depts[0] ?? null);
+  const [date, setDate] = useState(today);
+  if (!dept) return <Banner tone="info">Вам не назначен участок для ввода отчёта. Обратитесь к администратору.</Banner>;
+  return (
+    <div className="page page-narrow">
+      <header className="page-head">
+        <div>
+          <h1>Отчёт за день</h1>
+          <p className="muted">{DEPT_LABEL[dept]} · {formatDateLong(date)}</p>
+        </div>
+        <div className="head-controls">
+          <label className="sr-only" htmlFor="report-date">Дата отчёта</label>
+          <input id="report-date" type="date" value={date} max={today} min="2000-01-01"
+            onChange={e => e.target.value && setDate(e.target.value > today ? today : e.target.value)} />
+        </div>
+      </header>
+      {depts.length > 1 && (
+        <nav className="tabs" aria-label="Участок">
+          {depts.map(d => (
+            <button key={d} type="button" className={d === dept ? 'active' : ''} aria-current={d === dept} onClick={() => setDept(d)}>{DEPT_LABEL[d]}</button>
+          ))}
+        </nav>
+      )}
+      <DayEditor key={`${dept}:${date}`} dept={dept} date={date} />
+    </div>
+  );
+}
+
+/** The draft → submit editor for one department and period; also used for the monthly accounting report. */
+export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
+  const { me } = useSession();
+  const editor = useDraftEditor(me.id, dept, date);
+  const { day, draft, sync } = editor;
+  const [items, setItems] = useState<Item[]>([]);
+  const [itemDialog, setItemDialog] = useState<{ lineId: string | null } | null>(null);
+  const [problems, setProblems] = useState<string[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [askCorrection, setAskCorrection] = useState(false);
+  const [askDiscard, setAskDiscard] = useState(false);
+  const [historyItems, setHistoryItems] = useState<HistoryEvent[] | null>(null);
+
+  const kind = dept === 'warehouse' ? 'material' : 'finished';
+  // Directories for the finance and sales forms (cached for offline use).
+  const [articles, setArticles] = useState<Article[]>([]);
+  const [parties, setParties] = useState<Counterparty[]>([]);
+  useEffect(() => {
+    const load = async <T,>(path: string, key: string, set: (v: T) => void) => {
+      try { const v = await api.get<T>(path); set(v); void cacheSet(key, v); } catch { const c = await cacheGet<T>(key); if (c) set(c); }
+    };
+    if (dept === 'finance' || dept === 'accounting') void load<Article[]>('/articles', 'articles', setArticles);
+    if (dept === 'finance' || dept === 'sales') void load<Counterparty[]>('/counterparties', 'counterparties', setParties);
+  }, [dept]);
+  const loadItems = useCallback(async () => {
+    if (dept === 'finance' || dept === 'accounting') return;
+    try {
+      const list = await api.get<Item[]>('/items');
+      setItems(list.filter(i => i.kind === kind));
+      void cacheSet('items:' + kind, list);
+    } catch {
+      const cached = await cacheGet<Item[]>('items:' + kind);
+      if (cached) setItems(cached.filter(i => i.kind === kind));
+    }
+  }, [dept, kind]);
+  useEffect(() => { void loadItems(); }, [loadItems]);
+
+  // Warehouse: book stock at the end of the previous day, to show the expected stock live.
+  const [stock, setStock] = useState<{ asOf: string; materials: MaterialStock[] } | null>(null);
+  useEffect(() => {
+    if (dept !== 'warehouse') return;
+    const key = `stock:${date}`;
+    api.get<{ asOf: string; materials: MaterialStock[] }>(`/warehouse/stock?date=${date}`)
+      .then(s => { setStock(s); void cacheSet(key, s); })
+      .catch(async () => { const cached = await cacheGet<{ asOf: string; materials: MaterialStock[] }>(key); if (cached) setStock(cached); });
+  }, [dept, date, day?.approved?.id]);
+
+  const loadHistory = useCallback(async () => {
+    try { setHistoryItems(await api.get<HistoryEvent[]>(`/days/${dept}/${date}/history`)); } catch { setHistoryItems(null); }
+  }, [dept, date]);
+  useEffect(() => { void loadHistory(); }, [loadHistory, day?.open?.status, day?.approved?.id]);
+
+  const open = day?.open ?? null;
+  const approved = day?.approved ?? null;
+  const readOnly = sync === 'locked' || sync === 'loading' || !draft;
+  const savedLines = open?.lines ?? [];
+
+  const copyYesterday = useMemo(() => {
+    if (dept !== 'production') return null;
+    return async () => {
+      try {
+        const prev = await api.get<DayView>(`/days/production/${addDays(date, -1)}`);
+        const source = prev.open ?? prev.approved;
+        if (!source || !source.lines.length || !draft) {
+          setSubmitError('За вчера нет строк, которые можно скопировать.');
+          return;
+        }
+        const active = new Set(items.map(i => i.id));
+        const lines = source.lines.filter(l => active.has(l.itemId)).map(l => ({ id: newLineId(), itemId: l.itemId, unit: l.unit, qty: l.qty }));
+        editor.edit({ ...(draft.data as ProductionData), lines });
+        setSubmitError(null);
+      } catch (e) { setSubmitError(errorText(e)); }
+    };
+  }, [dept, date, draft, items, editor]);
+
+  async function submit() {
+    if (!draft) return;
+    const p = dept === 'accounting' ? accountingProblems(draft.data as AccountingData)
+      : dept === 'finance' ? financeProblems(draft.data as FinanceData)
+      : dept === 'warehouse' ? warehouseProblems(draft.data as WarehouseData)
+        : dept === 'sales' ? salesProblems(draft.data as SalesData)
+          : productionProblems(draft.data as ProductionData, productionTotals(draft.data as ProductionData, savedLines, items).pieces);
+    setProblems(p);
+    if (p.length) return;
+    setSubmitting(true);
+    setSubmitError(null);
+    try { await editor.submit(); } catch (e) { setSubmitError(errorText(e)); } finally { setSubmitting(false); }
+  }
+
+  if (sync === 'loading' && !draft) return <p className="muted">Загружаем отчёт…</p>;
+  if (sync === 'error' && !draft) return <Banner tone="error" action={<button className="btn" onClick={() => void editor.reload()}>Повторить</button>}>{editor.message}</Banner>;
+  if (!draft) return null;
+
+  const status = open?.status ?? (approved ? 'approved' : null);
+  const correction = open && open.revisionNo > 1;
+
+  return (
+    <>
+      <div className="status-line">
+        {status ? <StatusBadge status={status} /> : <span className="badge">Новый</span>}
+        {correction && <span className="badge badge-correction">Исправление №{open.revisionNo - 1}</span>}
+        <span className={`sync${sync === 'saved' && !open && !approved ? '' : ` sync-${sync}`}`} aria-live="polite">
+          {sync === 'saved' && !open && !approved ? 'Ещё не сохранялся — начните заполнять' : SYNC_TEXT[sync]}
+        </span>
+      </div>
+
+      {sync === 'conflict' && (
+        <Banner tone="warn" action={
+          <div className="btn-row">
+            {(!editor.conflictWith || ['draft', 'returned'].includes(editor.conflictWith.status)) && (
+              <button type="button" className="btn btn-primary" onClick={() => void editor.keepMine()}>Оставить мой вариант</button>
+            )}
+            <button type="button" className="btn" onClick={() => void editor.takeServer()}>Взять версию с сервера</button>
+          </div>
+        }>
+          <strong>Этот отчёт изменили на другом устройстве.</strong>{' '}
+          {editor.conflictWith
+            ? `Версия на сервере: ${editor.conflictWith.updatedByName ?? 'сотрудник'}, статус «${editor.conflictWith.status === 'submitted' ? 'на проверке' : editor.conflictWith.status === 'approved' ? 'подтверждён' : 'черновик'}». `
+            : ''}
+          Ваш ввод сохранён на телефоне и не потерян.
+        </Banner>
+      )}
+      {sync === 'error' && editor.message && <Banner tone="error" action={<button className="btn" onClick={() => void editor.flush()}>Повторить</button>}>{editor.message}</Banner>}
+      {open?.status === 'returned' && open.returnReason && <Banner tone="warn"><strong>Возвращён на исправление:</strong> {open.returnReason}</Banner>}
+      {correction && open?.correctionReason && <Banner tone="info"><strong>Причина исправления:</strong> {open.correctionReason}. Пока исправление не подтверждено, в показателях остаётся прежняя версия.</Banner>}
+      {open?.status === 'submitted' && <Banner tone="info">Отчёт отправлен и ждёт проверки{open.submittedByName ? `. Отправил: ${open.submittedByName}` : ''}. Изменить его можно после возврата.</Banner>}
+      {!open && approved && (
+        <Banner tone="ok" action={<button type="button" className="btn" onClick={() => setAskCorrection(true)}>Исправить</button>}>
+          Отчёт подтверждён{approved.reviewedByName ? ` (${approved.reviewedByName})` : ''}. Данные уже в показателях. Чтобы изменить их, начните исправление — его снова проверят.
+        </Banner>
+      )}
+
+      {(dept === 'production' || dept === 'sales') && (
+        <TasksPanel dept={dept} date={date} readOnly={readOnly || sync === 'conflict'} refreshKey={day?.open?.version}
+          onFill={(f: TaskFill) => {
+            if (dept === 'sales') {
+              const data = draft.data as SalesData;
+              editor.edit({ ...data, noActivity: false, lines: [...data.lines, { id: newLineId(), itemId: f.itemId, unit: f.unit, qty: f.qty, amountTiyn: null, customer: null }] });
+            } else {
+              const data = draft.data as ProductionData;
+              editor.edit({ ...data, noActivity: false, lines: [...data.lines, { id: newLineId(), itemId: f.itemId, unit: f.unit, qty: f.qty }] });
+            }
+          }} />
+      )}
+      {dept === 'production' && (
+        <ProductionForm data={draft.data as ProductionData} onChange={editor.edit} items={items} saved={savedLines}
+          readOnly={readOnly || sync === 'conflict'} onNewItem={lineId => setItemDialog({ lineId })} onCopyYesterday={copyYesterday} />
+      )}
+      {dept === 'warehouse' && (
+        <WarehouseForm data={draft.data as WarehouseData} onChange={editor.edit} materials={items} saved={open?.warehouseLines ?? []}
+          stock={stock ? new Map(stock.materials.map(m => [m.itemId, m])) : null} stockAsOf={stock?.asOf ?? null}
+          readOnly={readOnly || sync === 'conflict'} onNewItem={() => setItemDialog({ lineId: null })} />
+      )}
+      {dept === 'sales' && (
+        <SalesForm data={draft.data as SalesData} onChange={editor.edit} items={items} saved={open?.salesLines ?? []} parties={parties}
+          readOnly={readOnly || sync === 'conflict'} onNewItem={() => setItemDialog({ lineId: null })} />
+      )}
+      {dept === 'finance' && (
+        <FinanceForm data={draft.data as FinanceData} onChange={editor.edit} readOnly={readOnly || sync === 'conflict'} articles={articles} parties={parties} />
+      )}
+      {dept === 'accounting' && (
+        <AccountingForm data={draft.data as AccountingData} onChange={editor.edit} articles={articles} saved={open?.accountingLines ?? []}
+          month={date.slice(0, 7)} readOnly={readOnly || sync === 'conflict'} />
+      )}
+
+      {problems.length > 0 && (
+        <Banner tone="error"><p><strong>Перед отправкой исправьте:</strong></p><ul>{problems.map(p => <li key={p}>{p}</li>)}</ul></Banner>
+      )}
+      {submitError && <Banner tone="error">{submitError}</Banner>}
+
+      {historyItems && historyItems.length > 0 && <History events={historyItems} />}
+
+      {!readOnly && sync !== 'conflict' && (
+        <div className="action-bar">
+          <div className="action-bar-inner">
+            {correction && (
+              <button type="button" className="btn btn-ghost" onClick={() => setAskDiscard(true)}>Отменить исправление</button>
+            )}
+            <button type="button" className="btn btn-primary btn-wide" onClick={() => void submit()} disabled={submitting}>
+              {submitting ? 'Отправляем…' : 'Отправить на проверку'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {itemDialog && (
+        <ItemDialog item={null} kind={kind} canChooseKind={false} canArchive={false}
+          onClose={() => setItemDialog(null)}
+          onSaved={async item => {
+            setItemDialog(null);
+            await loadItems();
+            setItems(list => (list.some(i => i.id === item.id) ? list : [...list, item]));
+            // The new item goes straight into a new line; everything typed so far stays.
+            const unit = item.units.find(u => u.unit !== 'шт.')?.unit ?? 'шт.';
+            if (dept === 'warehouse') {
+              const data = draft.data as WarehouseData;
+              editor.edit({ ...data, lines: [...data.lines, { id: newLineId(), itemId: item.id, receivedG: null, issuedG: null, countedG: null }] });
+            } else if (dept === 'sales') {
+              const data = draft.data as SalesData;
+              editor.edit({ ...data, lines: [...data.lines, { id: newLineId(), itemId: item.id, unit, qty: null, amountTiyn: null, customer: null }] });
+            } else {
+              const data = draft.data as ProductionData;
+              editor.edit({ ...data, lines: [...data.lines, { id: newLineId(), itemId: item.id, unit, qty: null }] });
+            }
+          }} />
+      )}
+      {askCorrection && (
+        <Confirm title={`Исправить отчёт за ${dept === 'accounting' ? date.slice(0, 7) : formatDateShort(date)}`} reasonLabel="Что и почему нужно исправить"
+          text="Будет создан новый черновик с текущими данными. После отправки его снова проверит руководитель. До подтверждения в показателях остаётся прежняя версия."
+          confirmLabel="Начать исправление" onClose={() => setAskCorrection(false)}
+          onConfirm={reason => editor.startCorrection(reason)} />
+      )}
+      {askDiscard && (
+        <Confirm title="Отменить исправление?" text="Черновик исправления будет удалён. Подтверждённая версия останется без изменений."
+          confirmLabel="Отменить исправление" danger onClose={() => setAskDiscard(false)}
+          onConfirm={() => editor.discardCorrection()} />
+      )}
+    </>
+  );
+}
