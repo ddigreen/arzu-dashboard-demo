@@ -1,0 +1,554 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { addDays } from '../src/shared/dates';
+import { Client, PASSWORD, createHarness, lid, mid } from './harness';
+
+type H = Awaited<ReturnType<typeof createHarness>>;
+let h: H;
+let today: string;
+
+beforeEach(async () => {
+  h = await createHarness();
+});
+afterEach(async () => {
+  await h.dispose();
+});
+
+async function team() {
+  const admin = await h.user('admin', [{ permission: 'admin', dept: '*' }], 'Администратор');
+  const director = await h.user('yernar', [{ permission: 'review', dept: '*' }], 'Ернар Отаров');
+  const worker = await h.user('worker', [{ permission: 'enter', dept: 'production' }], 'Асан');
+  const worker2 = await h.user('worker2', [{ permission: 'enter', dept: 'production' }], 'Марат');
+  const finance = await h.user('finance', [{ permission: 'enter', dept: 'finance' }], 'Айгерим');
+  today = (await worker.get('/me')).body.today;
+  return { admin, director, worker, worker2, finance };
+}
+
+async function product(client: Client, mgPerPiece: number | null = 300_000, name = 'Печенье овсяное') {
+  const res = await client.post('/items', {
+    kind: 'finished', name, variant: mgPerPiece ? `${mgPerPiece / 1000} г` : null, sku: null, mgPerPiece,
+    units: [{ unit: 'кор.', piecesPerUnit: 20 }],
+  });
+  expect(res.status).toBe(201);
+  return res.body as { id: string; version: number };
+}
+
+const productionData = (itemId: string, qty: number | null, extra: Record<string, unknown> = {}) => ({
+  noActivity: false, note: null, defectPieces: 2, rawUsedG: 45_000,
+  lines: [{ id: 'line1', itemId, unit: 'кор.', qty }], ...extra,
+});
+
+async function draft(client: Client, dept: string, date: string, data: unknown, baseVersion = 0, clientMutationId = mid()) {
+  return client.put(`/days/${dept}/${date}/draft`, { baseVersion, clientMutationId, data });
+}
+
+async function approvedProduction(t: Awaited<ReturnType<typeof team>>, date: string, itemId: string, qty: number) {
+  const d = await draft(t.worker, 'production', date, productionData(itemId, qty));
+  expect(d.status).toBe(200);
+  const s = await t.worker.post(`/reports/${d.body.id}/submit`, { baseVersion: d.body.version });
+  expect(s.status).toBe(200);
+  const a = await t.director.post(`/reports/${d.body.id}/approve`, { baseVersion: s.body.version });
+  expect(a.status).toBe(200);
+  return a.body;
+}
+
+describe('authentication', () => {
+  it('logs in, rejects wrong passwords, logs out and refuses foreign origins', async () => {
+    const t = await team();
+    const anon = h.anonymous();
+    expect((await anon.post('/auth/login', { login: 'worker', password: 'wrong-password' })).status).toBe(401);
+    expect((await anon.get('/me')).status).toBe(401);
+    expect((await anon.post('/auth/login', { login: 'WORKER', password: PASSWORD })).status).toBe(200);
+    expect((await anon.get('/me')).body.user.name).toBe('Асан');
+    const evil = new Client(h.env, 'https://evil.example');
+    evil.cookie = anon.cookie;
+    expect((await evil.post('/auth/logout')).status).toBe(403);
+    await anon.post('/auth/logout');
+    expect((await anon.get('/me')).status).toBe(401);
+    void t;
+  });
+
+  it('revokes sessions when an administrator changes access', async () => {
+    const t = await team();
+    const users = (await t.admin.get('/users')).body as Array<{ id: string; login: string; version: number; grants: unknown[] }>;
+    const w = users.find(u => u.login === 'worker')!;
+    const res = await t.admin.put(`/users/${w.id}`, {
+      baseVersion: w.version, login: 'worker', name: 'Асан', status: 'active', password: null,
+      grants: [{ permission: 'enter', dept: 'finance' }],
+    });
+    expect(res.status).toBe(200);
+    expect((await t.worker.get('/me')).status).toBe(401);
+  });
+
+  it('never leaves the company without an active administrator', async () => {
+    const t = await team();
+    const users = (await t.admin.get('/users')).body as Array<{ id: string; login: string; version: number }>;
+    const a = users.find(u => u.login === 'admin')!;
+    const res = await t.admin.put(`/users/${a.id}`, {
+      baseVersion: a.version, login: 'admin', name: 'Администратор', status: 'disabled', password: null,
+      grants: [{ permission: 'admin', dept: '*' }],
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/администратора/);
+  });
+});
+
+describe('permissions', () => {
+  it('limits every action to the right department and role', async () => {
+    const t = await team();
+    const item = await product(t.director);
+    // Finance staff cannot touch production; production staff cannot review.
+    expect((await draft(t.finance, 'production', today, productionData(item.id, 5))).status).toBe(403);
+    const d = await draft(t.worker, 'production', today, productionData(item.id, 5));
+    const s = await t.worker.post(`/reports/${d.body.id}/submit`, { baseVersion: d.body.version });
+    expect((await t.worker.post(`/reports/${d.body.id}/approve`, { baseVersion: s.body.version })).status).toBe(403);
+    // A finance-only reviewer cannot approve production.
+    const finReviewer = await h.user('fin-review', [{ permission: 'review', dept: 'finance' }]);
+    expect((await finReviewer.post(`/reports/${d.body.id}/approve`, { baseVersion: s.body.version })).status).toBe(403);
+    // The administrator manages people, not reports or metrics.
+    expect((await t.admin.get(`/days/production/${today}`)).status).toBe(403);
+    expect((await t.admin.get(`/metrics?from=${today}&to=${today}`)).status).toBe(403);
+    // Staff see their own department only.
+    expect((await t.worker.get(`/days/finance/${today}`)).status).toBe(403);
+    expect((await t.worker.get('/users')).status).toBe(403);
+  });
+
+  it('lets operators add items only for their direction and keeps shared edits for managers', async () => {
+    const t = await team();
+    const own = await product(t.worker);
+    expect((await t.worker.post('/items', {
+      kind: 'material', name: 'Мука', variant: null, sku: null, mgPerPiece: null, units: [],
+    })).status).toBe(403);
+    expect((await t.worker.put(`/items/${own.id}`, {
+      baseVersion: 1, kind: 'finished', name: 'X', variant: null, sku: null, mgPerPiece: null, units: [], status: 'active',
+    })).status).toBe(403);
+    expect((await t.finance.get('/items')).body).toEqual([]);
+  });
+
+  it('rejects reports for future dates', async () => {
+    const t = await team();
+    const item = await product(t.worker);
+    const res = await draft(t.worker, 'production', addDays(today, 1), productionData(item.id, 1));
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('production slice', () => {
+  it('computes pieces and weight on the server and ignores client-sent totals', async () => {
+    const t = await team();
+    const item = await product(t.worker);
+    const data = productionData(item.id, 5);
+    (data.lines[0] as Record<string, unknown>).pieces = 999_999;
+    (data.lines[0] as Record<string, unknown>).weightMg = 1;
+    const res = await draft(t.worker, 'production', today, data);
+    expect(res.status).toBe(200);
+    expect(res.body.lines[0]).toMatchObject({ qty: 5, piecesPerUnit: 20, pieces: 100, mgPerPiece: 300_000, weightMg: 30_000_000 });
+    expect(res.body.totals).toMatchObject({ pieces: 100, weightMg: 30_000_000, piecesWithoutWeight: 0 });
+  });
+
+  it('accepts incomplete drafts but refuses to submit them', async () => {
+    const t = await team();
+    const item = await product(t.worker);
+    const d = await draft(t.worker, 'production', today, productionData(item.id, null, { defectPieces: null }));
+    expect(d.status).toBe(200);
+    const s = await t.worker.post(`/reports/${d.body.id}/submit`, { baseVersion: d.body.version });
+    expect(s.status).toBe(400);
+    expect(s.body.error).toMatch(/количество/);
+    expect(s.body.error).toMatch(/брак/i);
+  });
+
+  it('counts only approved reports, keeps snapshots after catalog edits', async () => {
+    const t = await team();
+    const item = await product(t.worker);
+    const d = await draft(t.worker, 'production', today, productionData(item.id, 5));
+    const s = await t.worker.post(`/reports/${d.body.id}/submit`, { baseVersion: d.body.version });
+    let m = (await t.director.get(`/metrics?from=${today}&to=${today}`)).body;
+    expect(m.production.produced).toBeNull();
+    expect(m.production.coverage.approved).toBe(0);
+
+    await t.director.post(`/reports/${d.body.id}/approve`, { baseVersion: s.body.version });
+    m = (await t.director.get(`/metrics?from=${today}&to=${today}`)).body;
+    expect(m.production.produced).toBe(100);
+    expect(m.production.weightKnownMg).toBe(30_000_000);
+    expect(m.production.defect).toBe(2);
+
+    const current = (await t.director.get('/items')).body.find((i: { id: string }) => i.id === item.id);
+    const upd = await t.director.put(`/items/${item.id}`, {
+      baseVersion: current.version, kind: 'finished', name: 'Печенье овсяное', variant: '400 г', sku: null,
+      mgPerPiece: 400_000, units: [{ unit: 'кор.', piecesPerUnit: 20 }], status: 'active',
+    });
+    expect(upd.status).toBe(200);
+    m = (await t.director.get(`/metrics?from=${today}&to=${today}`)).body;
+    expect(m.production.weightKnownMg).toBe(30_000_000);
+  });
+
+  it('shows missing days as gaps and reports coverage', async () => {
+    const t = await team();
+    const item = await product(t.worker);
+    const yesterday = addDays(today, -1);
+    await approvedProduction(t, yesterday, item.id, 3);
+    const m = (await t.director.get(`/metrics?from=${addDays(today, -2)}&to=${today}`)).body;
+    expect(m.production.coverage).toMatchObject({ expected: 3, approved: 1 });
+    expect(m.production.days.map((d: { produced: number | null }) => d.produced)).toEqual([null, 60, null]);
+  });
+});
+
+describe('concurrency: per-report versions, no global revision', () => {
+  it('lets different departments save at the same moment without conflicts', async () => {
+    const t = await team();
+    const item = await product(t.worker);
+    const op = { id: 'op1', direction: 'in', amountTiyn: 150_000_00, purpose: 'Оплата', counterparty: 'ТОО Клиент', isOpex: false };
+    const results = await Promise.all([
+      draft(t.worker, 'production', today, productionData(item.id, 5)),
+      draft(t.finance, 'finance', today, { noActivity: false, note: null, operations: [op] }),
+      t.director.post('/items', { kind: 'material', name: 'Мука', variant: null, sku: null, mgPerPiece: null, units: [] }),
+    ]);
+    expect(results.map(r => r.status)).toEqual([200, 200, 201]);
+    // Production keeps saving with its own report version, untouched by others' writes.
+    const next = await draft(t.worker, 'production', today, productionData(item.id, 6), results[0].body.version);
+    expect(next.status).toBe(200);
+  });
+
+  it('detects a real conflict inside one report and writes nothing partial', async () => {
+    const t = await team();
+    const item = await product(t.worker);
+    const first = await draft(t.worker, 'production', today, productionData(item.id, 5));
+    const v = first.body.version;
+    const [a, b] = await Promise.all([
+      draft(t.worker, 'production', today, productionData(item.id, 7), v),
+      draft(t.worker2, 'production', today, productionData(item.id, 9), v),
+    ]);
+    const statuses = [a.status, b.status].sort();
+    expect(statuses).toEqual([200, 409]);
+    const loser = a.status === 409 ? a : b;
+    const winner = a.status === 200 ? a : b;
+    expect(loser.body.current.version).toBe(winner.body.version);
+    const day = (await t.worker.get(`/days/production/${today}`)).body;
+    expect(day.open.lines).toHaveLength(1);
+    expect(day.open.lines[0].qty).toBe(winner.body.lines[0].qty);
+  });
+
+  it('treats a retried save (lost response) as success, not a conflict', async () => {
+    const t = await team();
+    const item = await product(t.worker);
+    const id = mid();
+    const first = await draft(t.worker, 'production', today, productionData(item.id, 5), 0, id);
+    const retry = await draft(t.worker, 'production', today, productionData(item.id, 5), 0, id);
+    expect(retry.status).toBe(200);
+    expect(retry.body.version).toBe(first.body.version);
+  });
+});
+
+describe('finance slice', () => {
+  it('validates operations, separates transfers and derives the cash balance', async () => {
+    const t = await team();
+    const yesterday = addDays(today, -1);
+    const ops = [
+      { id: lid(), direction: 'in', amountTiyn: 500_000_00, purpose: 'Оплата за товар', counterparty: '', isOpex: false },
+    ];
+    const d = await draft(t.finance, 'finance', yesterday, { noActivity: false, note: null, operations: ops });
+    expect(d.status).toBe(200);
+    const bad = await t.finance.post(`/reports/${d.body.id}/submit`, { baseVersion: d.body.version });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toMatch(/плательщика/);
+
+    const fixed = await draft(t.finance, 'finance', yesterday, {
+      noActivity: false, note: null, operations: [
+        { ...ops[0], counterparty: 'ТОО Магнум' },
+        { id: lid(), direction: 'out', amountTiyn: 120_000_00, purpose: 'Аренда цеха', counterparty: null, isOpex: true },
+        { id: lid(), direction: 'transfer', amountTiyn: 300_000_00, purpose: 'Касса → банк', counterparty: null, isOpex: false },
+      ],
+    }, d.body.version);
+    const s = await t.finance.post(`/reports/${fixed.body.id}/submit`, { baseVersion: fixed.body.version });
+    expect(s.status).toBe(200);
+    await t.director.post(`/reports/${s.body.id}/approve`, { baseVersion: s.body.version });
+
+    let m = (await t.director.get(`/metrics?from=${yesterday}&to=${yesterday}`)).body.finance;
+    expect(m).toMatchObject({ inflowTiyn: 500_000_00, outflowTiyn: 120_000_00, opexTiyn: 120_000_00, transferTiyn: 300_000_00 });
+    expect(m.balance.valueTiyn).toBeNull();
+    expect(m.balance.reason).toMatch(/начальный остаток/);
+
+    expect((await t.director.put('/settings/opening', { date: yesterday, amountTiyn: 1_000_000_00 })).status).toBe(200);
+    m = (await t.director.get(`/metrics?from=${yesterday}&to=${yesterday}`)).body.finance;
+    expect(m.balance.valueTiyn).toBe(1_000_000_00 + 500_000_00 - 120_000_00);
+    // Today has no approved finance report yet: the balance at today's end is unknown, not carried silently.
+    m = (await t.director.get(`/metrics?from=${today}&to=${today}`)).body.finance;
+    expect(m.balance.valueTiyn).toBeNull();
+    expect(m.inflowTiyn).toBeNull();
+  });
+});
+
+describe('corrections of approved reports', () => {
+  it('creates a new revision, re-reviews it and supersedes the old one', async () => {
+    const t = await team();
+    const item = await product(t.worker);
+    const approved = await approvedProduction(t, today, item.id, 5);
+    // Approved data cannot be edited directly.
+    expect((await draft(t.worker, 'production', today, productionData(item.id, 6), approved.version)).status).toBe(409);
+    expect((await t.worker.post(`/days/production/${today}/correction`, { reason: '' })).status).toBe(400);
+
+    const corr = await t.worker.post(`/days/production/${today}/correction`, { reason: 'Пересчитали коробки на складе' });
+    expect(corr.status).toBe(201);
+    expect(corr.body).toMatchObject({ revisionNo: 2, status: 'draft', supersedesId: approved.id });
+    expect(corr.body.lines[0]).toMatchObject({ qty: 5, pieces: 100 });
+
+    const edited = await draft(t.worker, 'production', today, productionData(item.id, 4), corr.body.version);
+    expect(edited.status).toBe(200);
+    // Until the correction is approved, metrics still show the approved revision.
+    let m = (await t.director.get(`/metrics?from=${today}&to=${today}`)).body;
+    expect(m.production.produced).toBe(100);
+
+    const s = await t.worker.post(`/reports/${edited.body.id}/submit`, { baseVersion: edited.body.version });
+    await t.director.post(`/reports/${s.body.id}/approve`, { baseVersion: s.body.version });
+    m = (await t.director.get(`/metrics?from=${today}&to=${today}`)).body;
+    expect(m.production.produced).toBe(80);
+    const old = (await t.director.get(`/reports/${approved.id}`)).body;
+    expect(old.status).toBe('superseded');
+
+    const historyRes = (await t.director.get(`/days/production/${today}/history`)).body as Array<{ action: string }>;
+    expect(historyRes.map(e => e.action)).toEqual([
+      'Черновик создан', 'Отправлен на проверку', 'Подтверждён', 'Начато исправление подтверждённого отчёта',
+      'Исправление отправлено на проверку', 'Исправление подтверждено, прежняя версия заменена',
+    ]);
+  });
+
+  it('returns a report with a mandatory reason and lets the author fix it', async () => {
+    const t = await team();
+    const item = await product(t.worker);
+    const d = await draft(t.worker, 'production', today, productionData(item.id, 5));
+    const s = await t.worker.post(`/reports/${d.body.id}/submit`, { baseVersion: d.body.version });
+    expect((await t.director.post(`/reports/${s.body.id}/return`, { baseVersion: s.body.version, reason: '' })).status).toBe(400);
+    const r = await t.director.post(`/reports/${s.body.id}/return`, { baseVersion: s.body.version, reason: 'Проверьте брак' });
+    expect(r.body).toMatchObject({ status: 'returned', returnReason: 'Проверьте брак' });
+    const fix = await draft(t.worker, 'production', today, productionData(item.id, 5, { defectPieces: 1 }), r.body.version);
+    expect(fix.status).toBe(200);
+    expect((await t.worker.post(`/reports/${fix.body.id}/submit`, { baseVersion: fix.body.version })).status).toBe(200);
+    const queue = (await t.director.get('/review-queue')).body;
+    expect(queue).toHaveLength(1);
+    expect((await t.director.get('/pulse')).body.queue).toBe(1);
+  });
+});
+
+describe('atomic guard', () => {
+  it('rolls back the whole batch when a versioned update matched nothing', async () => {
+    const { guard, isGuardFailure } = await import('../src/server/core');
+    const t = await team();
+    const item = await product(t.worker);
+    const d = await draft(t.worker, 'production', today, productionData(item.id, 5));
+    const db = h.db;
+    let error: unknown = null;
+    try {
+      await db.batch([
+        db.prepare('UPDATE reports SET note = ? WHERE id = ? AND version = ?').bind('stale write', d.body.id, 999),
+        guard(db, 'SELECT changes() = 1'),
+        db.prepare('DELETE FROM production_lines WHERE report_id = ?').bind(d.body.id),
+      ]);
+    } catch (e) { error = e; }
+    expect(isGuardFailure(error)).toBe(true);
+    const lines = await db.prepare('SELECT COUNT(*) AS n FROM production_lines WHERE report_id = ?').bind(d.body.id).first<{ n: number }>();
+    expect(lines?.n).toBe(1);
+
+    // And it lets the batch through when the update did match.
+    await db.batch([
+      db.prepare('UPDATE reports SET note = ? WHERE id = ? AND version = ?').bind('ok', d.body.id, d.body.version),
+      guard(db, 'SELECT changes() = 1'),
+    ]);
+    const note = await db.prepare('SELECT note FROM reports WHERE id = ?').bind(d.body.id).first<{ note: string }>();
+    expect(note?.note).toBe('ok');
+  });
+});
+
+async function approved(author: Client, reviewer: Client, dept: string, date: string, data: unknown) {
+  const d = await draft(author, dept, date, data);
+  expect(d.status, JSON.stringify(d.body)).toBe(200);
+  const s = await author.post(`/reports/${d.body.id}/submit`, { baseVersion: d.body.version });
+  expect(s.status, JSON.stringify(s.body)).toBe(200);
+  const a = await reviewer.post(`/reports/${s.body.id}/approve`, { baseVersion: s.body.version });
+  expect(a.status).toBe(200);
+  return a.body;
+}
+
+describe('warehouse slice', () => {
+  it('keeps a stock ledger, finds count discrepancies and compares issue with production use', async () => {
+    const t = await team();
+    const sklad = await h.user('sklad', [{ permission: 'enter', dept: 'warehouse' }], 'Бауыржан');
+    const created = await sklad.post('/items', { kind: 'material', name: 'Мука', variant: 'в/с', sku: null, mgPerPiece: null, minStockG: 950_000, units: [] });
+    expect(created.status).toBe(201);
+    expect(created.body.minStockG).toBe(950_000);
+    const flour = created.body.id as string;
+    expect((await sklad.post('/items', { kind: 'finished', name: 'X', variant: null, sku: null, mgPerPiece: null, units: [] })).status).toBe(403);
+    const cookie = await product(t.director);
+
+    const d2 = addDays(today, -2);
+    const d1 = addDays(today, -1);
+    const line = (extra: Record<string, unknown>) => ({ id: lid(), itemId: flour, receivedG: null, issuedG: null, countedG: null, ...extra });
+    await approved(sklad, t.director, 'warehouse', d2, { noActivity: false, note: null, lines: [line({ countedG: 1_000_000 })] });
+
+    // A material can appear once per day, and finished goods are not materials.
+    expect((await draft(sklad, 'warehouse', d1, { noActivity: false, note: null, lines: [line({ receivedG: 1 }), line({ issuedG: 1 })] })).status).toBe(400);
+    expect((await draft(sklad, 'warehouse', d1, { noActivity: false, note: null, lines: [{ ...line({ receivedG: 1 }), itemId: cookie.id }] })).status).toBe(400);
+
+    await approved(sklad, t.director, 'warehouse', d1, { noActivity: false, note: null, lines: [line({ receivedG: 200_000, issuedG: 300_000, countedG: 890_000 })] });
+    await approved(t.worker, t.director, 'production', d1, productionData(cookie.id, 5, { rawUsedG: 280_000 }));
+
+    const m = (await t.director.get(`/metrics?from=${d1}&to=${d1}`)).body;
+    expect(m.warehouse).toMatchObject({ receivedG: 200_000, issuedG: 300_000, discrepancyG: -10_000, totalStockG: 890_000 });
+    expect(m.warehouse.materials[0]).toMatchObject({ stockG: 890_000, belowMin: true });
+    expect(m.rawCheck).toEqual({ days: 1, issuedG: 300_000, usedG: 280_000, diffG: 20_000 });
+
+    // The form shows the expected stock at the end of yesterday.
+    const stock = (await sklad.get(`/warehouse/stock?date=${today}`)).body;
+    expect(stock.asOf).toBe(d1);
+    expect(stock.materials.find((x: { itemId: string }) => x.itemId === flour).stockG).toBe(890_000);
+    expect((await t.worker.get(`/warehouse/stock?date=${today}`)).status).toBe(403);
+    // Today has no approved warehouse report yet: stock is unknown but the last value is kept.
+    const now = (await t.director.get(`/metrics?from=${today}&to=${today}`)).body.warehouse;
+    expect(now.totalStockG).toBeNull();
+    expect(now.materials[0]).toMatchObject({ stockG: null, lastKnownG: 890_000, lastKnownDate: d1 });
+  });
+});
+
+describe('sales slice', () => {
+  it('records sales per item with amounts, keeps revenue apart from cash and supports corrections', async () => {
+    const t = await team();
+    const sales = await h.user('sales', [{ permission: 'enter', dept: 'sales' }], 'Дана');
+    const item = await product(t.director);
+    const d1 = addDays(today, -1);
+    const salesData = (qty: number, amountTiyn: number | null) => ({
+      noActivity: false, note: null,
+      lines: [{ id: 'sale1', itemId: item.id, unit: 'кор.', qty, amountTiyn, customer: 'ТОО Магнум' }],
+    });
+    const d = await draft(sales, 'sales', d1, salesData(10, null));
+    expect(d.status).toBe(200);
+    expect(d.body.salesLines[0]).toMatchObject({ pieces: 200, weightMg: 60_000_000, amountTiyn: null });
+    const bad = await sales.post(`/reports/${d.body.id}/submit`, { baseVersion: d.body.version });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toMatch(/сумму продажи/);
+
+    const fixed = await draft(sales, 'sales', d1, salesData(10, 300_000_00), d.body.version);
+    const s = await sales.post(`/reports/${fixed.body.id}/submit`, { baseVersion: fixed.body.version });
+    const a = await t.director.post(`/reports/${s.body.id}/approve`, { baseVersion: s.body.version });
+    expect(a.body.totals).toMatchObject({ pieces: 200, revenueTiyn: 300_000_00 });
+
+    let m = (await t.director.get(`/metrics?from=${d1}&to=${d1}`)).body;
+    expect(m.sales).toMatchObject({ soldPieces: 200, soldWeightMg: 60_000_000, revenueTiyn: 300_000_00 });
+    expect(m.sales.byItem[0]).toMatchObject({ itemId: item.id, pieces: 200, revenueTiyn: 300_000_00 });
+    expect(m.finance.inflowTiyn).toBeNull(); // a sale is not a payment
+
+    const corr = await sales.post(`/days/sales/${d1}/correction`, { reason: 'Возврат двух коробок' });
+    expect(corr.body.salesLines[0]).toMatchObject({ qty: 10, amountTiyn: 300_000_00 });
+    const edited = await draft(sales, 'sales', d1, salesData(8, 240_000_00), corr.body.version);
+    const s2 = await sales.post(`/reports/${edited.body.id}/submit`, { baseVersion: edited.body.version });
+    await t.director.post(`/reports/${s2.body.id}/approve`, { baseVersion: s2.body.version });
+    m = (await t.director.get(`/metrics?from=${d1}&to=${d1}`)).body;
+    expect(m.sales).toMatchObject({ soldPieces: 160, revenueTiyn: 240_000_00 });
+
+    const registry = (await t.director.get(`/reports?from=${d1}&to=${d1}&dept=sales`)).body;
+    expect(registry).toHaveLength(1);
+    expect(registry[0].totals).toMatchObject({ pieces: 160, revenueTiyn: 240_000_00 });
+    // Sales staff cannot see production or metrics.
+    expect((await sales.get(`/days/production/${d1}`)).status).toBe(403);
+    expect((await sales.get(`/metrics?from=${d1}&to=${d1}`)).status).toBe(403);
+  });
+});
+
+describe('tasks', () => {
+  it('lets managers plan work and counts output from daily reports, with or without tasks', async () => {
+    const t = await team();
+    const item = await product(t.director);
+    const users = (await t.admin.get('/users')).body as Array<{ id: string; login: string }>;
+    const asan = users.find(u => u.login === 'worker')!.id;
+    // Output reported before the task was published still counts once the task covers that day.
+    await approvedProduction(t, today, item.id, 3); // 60 pcs
+    expect((await t.worker.post('/tasks', { dept: 'production', title: 'Сделать печенье', note: null, startDate: today, dueDate: null, assigneeId: null, lines: [], publish: true })).status).toBe(403);
+
+    const created = await t.director.post('/tasks', {
+      dept: 'production', title: 'Печенье для Магнума', note: 'Упаковать в коробки по 20', startDate: today, dueDate: addDays(today, 2),
+      assigneeId: asan, lines: [{ itemId: item.id, unit: 'кор.', qty: 10 }], publish: false,
+    });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ status: 'draft', assigneeName: 'Асан' });
+    // Workers do not see drafts.
+    expect((await t.worker.get('/tasks')).body).toHaveLength(0);
+
+    const published = await t.director.post(`/tasks/${created.body.id}/status`, { baseVersion: created.body.version, status: 'published' });
+    expect(published.status).toBe(200);
+    const seen = (await t.worker.get(`/tasks?activeOn=${today}`)).body;
+    expect(seen).toHaveLength(1);
+    expect(seen[0].lines[0]).toMatchObject({ pieces: 200, doneApprovedPieces: 60, donePendingPieces: 0 });
+
+    // A worker marks the task done; the manager can reopen it.
+    const done = await t.worker.post(`/tasks/${created.body.id}/status`, { baseVersion: published.body.version, status: 'done' });
+    expect(done.body.status).toBe('done');
+    expect((await t.worker.post(`/tasks/${created.body.id}/status`, { baseVersion: done.body.version, status: 'published' })).status).toBe(403);
+    expect((await t.director.post(`/tasks/${created.body.id}/status`, { baseVersion: done.body.version, status: 'published' })).body.status).toBe('published');
+    // Finance staff cannot see production tasks.
+    expect((await t.finance.get('/tasks')).body).toHaveLength(0);
+    // Assignee must be from the department.
+    const fin = users.find(u => u.login === 'finance')!.id;
+    expect((await t.director.post('/tasks', { dept: 'production', title: 'Чужой', note: null, startDate: today, dueDate: null, assigneeId: fin, lines: [], publish: true })).status).toBe(400);
+  });
+});
+
+describe('accounting', () => {
+  it('closes a month through review, builds profit and loss, cash flow, debts and CSV', async () => {
+    const t = await team();
+    const accountant = await h.user('buh', [{ permission: 'enter', dept: 'accounting' }, { permission: 'view', dept: 'finance' }, { permission: 'view', dept: 'sales' }], 'Гульнара');
+    const sales = await h.user('sales', [{ permission: 'enter', dept: 'sales' }], 'Дана');
+    const item = await product(t.director);
+    const month = today.slice(0, 7);
+    const day = `${month}-01`;
+    // Revenue from sales, payment from finance with an article.
+    await approved(sales, t.director, 'sales', day, { noActivity: false, note: null,
+      lines: [{ id: 's1', itemId: item.id, unit: 'кор.', qty: 10, amountTiyn: 1_000_000_00, customer: 'ТОО «Магнум»' }] });
+    const fin = await approved(t.finance, t.director, 'finance', day, { noActivity: false, note: null, operations: [
+      { id: 'o1', direction: 'in', amountTiyn: 400_000_00, purpose: 'Оплата', counterparty: 'тоо магнум', isOpex: false, articleId: 'ar_sales_in' },
+      { id: 'o2', direction: 'out', amountTiyn: 150_000_00, purpose: 'Мука', counterparty: null, isOpex: false },
+    ] });
+    // A wrong-direction article is refused.
+    expect((await draft(t.finance, 'finance', addDays(day, 1) > today ? day : addDays(day, 1), { noActivity: false, note: null, operations: [
+      { id: 'o9', direction: 'out', amountTiyn: 1, purpose: 'x', counterparty: null, isOpex: false, articleId: 'ar_sales_in' }] })).status).toBe(400);
+
+    // Monthly accounting report: only for the first day of the month, by the accountant.
+    expect((await draft(accountant, 'accounting', today === day ? addDays(day, -1) : today, { noActivity: false, note: null, lines: [] })).status).toBe(400);
+    expect((await draft(t.worker, 'accounting', day, { noActivity: false, note: null, lines: [] })).status).toBe(403);
+    const acc = await approved(accountant, t.director, 'accounting', day, { noActivity: false, note: null, lines: [
+      { id: 'a1', articleId: 'ar_raw', amountTiyn: 500_000_00, comment: null },
+      { id: 'a2', articleId: 'ar_salary', amountTiyn: 200_000_00, comment: 'Начислено за месяц' },
+      { id: 'a3', articleId: 'ar_other_inc', amountTiyn: 10_000_00, comment: null },
+    ] });
+    expect(acc.totals).toMatchObject({ expenseTiyn: 700_000_00, otherIncomeTiyn: 10_000_00 });
+
+    const p = (await accountant.get(`/accounting/pnl?from=${month}&to=${month}`)).body[0];
+    // Revenue is sales (not cash received); expenses come only from the monthly report.
+    // The month is not over and has days without sales reports, so profit is not final yet.
+    expect(p).toMatchObject({ revenueTiyn: 1_000_000_00, expensesTiyn: 700_000_00, otherIncomeTiyn: 10_000_00, profitTiyn: null, accrualStatus: 'approved' });
+    expect(p.incompleteReason).toBeTruthy();
+
+    const cf = (await accountant.get(`/accounting/cashflow?month=${month}`)).body;
+    expect(cf).toMatchObject({ inflowTiyn: 400_000_00, outflowTiyn: 150_000_00 });
+    expect(cf.byArticle.find((a: { articleId: string | null }) => a.articleId === null).outflowTiyn).toBe(150_000_00);
+    // The accountant classifies the unclassified payment; amounts stay as approved.
+    const op = cf.operations.find((o: { opId: string }) => o.opId === 'o2');
+    expect((await accountant.put(`/accounting/operations/${op.reportId}/o2`, { articleId: 'ar_raw' })).status).toBe(200);
+    expect((await accountant.put(`/accounting/operations/${op.reportId}/o2`, { articleId: 'ar_other_inc' })).status).toBe(400);
+    expect((await t.worker.put(`/accounting/operations/${op.reportId}/o2`, { articleId: 'ar_raw' })).status).toBe(403);
+    const cf2 = (await accountant.get(`/accounting/cashflow?month=${month}`)).body;
+    expect(cf2.byArticle.find((a: { articleId: string | null }) => a.articleId === 'ar_raw').outflowTiyn).toBe(150_000_00);
+    expect(fin.status).toBe('approved');
+
+    // Customer debt: names match regardless of quotes and case.
+    expect((await accountant.post('/counterparties', { name: 'ТОО «Магнум»', bin: '123456789012', kind: 'customer', openingDebtTiyn: 0, openingDate: null, status: 'active' })).status).toBe(201);
+    const debts = (await accountant.get(`/accounting/receivables?asOf=${today}`)).body;
+    expect(debts[0]).toMatchObject({ salesTiyn: 1_000_000_00, paidTiyn: 400_000_00, debtTiyn: 600_000_00, bin: '123456789012' });
+    // Sales staff may add a customer name but not opening balances.
+    expect((await sales.post('/counterparties', { name: 'ИП Сауле', bin: null, kind: 'customer', openingDebtTiyn: 0, openingDate: null, status: 'active' })).status).toBe(201);
+    expect((await sales.post('/counterparties', { name: 'ИП Б', bin: null, kind: 'customer', openingDebtTiyn: 5, openingDate: today, status: 'active' })).status).toBe(403);
+
+    // CSV export for Excel; workers have no access.
+    const csv = await accountant.req('GET', `/export/pnl.csv?from=${day}&to=${day}`);
+    expect(csv.status).toBe(200);
+    expect((await t.worker.get(`/accounting/pnl?from=${month}&to=${month}`)).status).toBe(403);
+    // The director sees accounting through review rights.
+    expect((await t.director.get(`/accounting/receivables?asOf=${today}`)).status).toBe(200);
+  });
+});

@@ -1,0 +1,24 @@
+import { useEffect, useState } from 'react';
+
+export type Route = 'report' | 'overview' | 'review' | 'tasks' | 'registry' | 'accounting' | 'catalog' | 'users' | 'settings';
+const ROUTES: Route[] = ['report', 'overview', 'review', 'tasks', 'registry', 'accounting', 'catalog', 'users', 'settings'];
+
+const parse = (): Route | null => {
+  const name = window.location.hash.replace(/^#\/?/, '').split('?')[0];
+  return (ROUTES as string[]).includes(name) ? (name as Route) : null;
+};
+
+export function navigate(route: Route) {
+  window.location.hash = '/' + route;
+}
+
+/** Hash routing: works offline from the cached app shell and with SPA fallback. */
+export function useRoute(): Route | null {
+  const [route, setRoute] = useState(parse);
+  useEffect(() => {
+    const on = () => setRoute(parse());
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  return route;
+}
