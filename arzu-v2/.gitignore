@@ -12,3 +12,6 @@ seed/.seed-local.sql
 /v17-*.sql
 /v17-*.sqlite
 /v17-*.json
+
+# Production secrets (AUTH_PEPPER of the Cloudflare site)
+/.prod-secrets.local

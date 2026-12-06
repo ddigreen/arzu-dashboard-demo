@@ -7,14 +7,14 @@
     "directory": "./dist/client",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": true
   },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "arzu-v2",
-      // Replace with the real id from `wrangler d1 create arzu-v2` before deploying.
-      "database_id": "00000000-0000-4000-8000-000000000000",
+      // Production database in the owner's Cloudflare account (region EEUR).
+      "database_id": "fbb7448b-5c27-4147-9e0b-81b1634259a4",
       "migrations_dir": "migrations"
     }
   ],
