@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  DEPT_LABEL, DEPTS, PERMISSION_LABEL, can, isAdmin, isCompanyReviewer, type Grant, type Permission, type Scope,
+  DAILY_DEPTS, DEPT_LABEL, DEPTS, PERMISSION_LABEL, can, isAdmin, isCompanyReviewer, type Dept, type Grant, type Permission, type Scope,
 } from '../../shared/depts';
 import { formatDateLong } from '../../shared/dates';
 import { formatCount, formatGramsAsKg, formatMgAsKg, formatTiyn, parseMoneyToTiyn } from '../../shared/numbers';
-import type { CashOpening, Item, PlanEntry, UserRecord } from '../../shared/types';
+import type { AccessLink, CashOpening, Item, PlanEntry, UserRecord } from '../../shared/types';
 import { api, errorText } from '../api';
 import { ItemDialog } from '../components/ItemDialog';
 import { itemLabel } from '../components/ProductionForm';
@@ -87,92 +87,245 @@ function describeGrants(grants: Grant[]): string {
   return grants.map(g => (g.permission === 'admin' ? 'Администратор' : `${PERMISSION_LABEL[g.permission]}: ${scopeLabel(g.dept)}`)).join('; ');
 }
 
+// Roles are named sets of rights; anything else is "особые права" set in the table.
+type RoleKind = 'staff' | 'accountant' | 'director' | 'admin' | 'custom';
+const ACCOUNTANT: Grant[] = [{ permission: 'enter', dept: 'accounting' }, { permission: 'view', dept: 'finance' }, { permission: 'view', dept: 'sales' }];
+const ROLE_OPTIONS: Array<{ kind: RoleKind; label: string; hint: string }> = [
+  { kind: 'staff', label: 'Сотрудник участка', hint: 'Каждый день вводит отчёт своего участка' },
+  { kind: 'accountant', label: 'Бухгалтер', hint: 'Месячный отчёт; видит финансы и продажи' },
+  { kind: 'director', label: 'Руководитель', hint: 'Проверяет все отчёты, видит все показатели, управляет сотрудниками' },
+  { kind: 'admin', label: 'Администратор', hint: 'Сотрудники, справочник, настройки; отчёты не видит' },
+  { kind: 'custom', label: 'Особые права', hint: 'Выбрать вручную по участкам' },
+];
+const grantKey = (grants: Grant[]) => grants.map(g => `${g.permission}:${g.dept}`).sort().join(',');
+
+function roleOf(grants: Grant[]): { kind: RoleKind; dept: Dept } {
+  const key = grantKey(grants);
+  if (key === 'admin:*') return { kind: 'admin', dept: 'production' };
+  if (key === 'review:*') return { kind: 'director', dept: 'production' };
+  if (key === grantKey(ACCOUNTANT)) return { kind: 'accountant', dept: 'production' };
+  if (grants.length === 1 && grants[0].permission === 'enter' && DAILY_DEPTS.includes(grants[0].dept as Dept)) {
+    return { kind: 'staff', dept: grants[0].dept as Dept };
+  }
+  return { kind: grants.length ? 'custom' : 'staff', dept: 'production' };
+}
+
+function roleLabel(grants: Grant[]): string {
+  const r = roleOf(grants);
+  if (!grants.length) return 'Нет прав';
+  if (r.kind === 'staff') return `Сотрудник: ${DEPT_LABEL[r.dept]}`;
+  if (r.kind === 'custom') return describeGrants(grants);
+  return ROLE_OPTIONS.find(o => o.kind === r.kind)!.label;
+}
+
+function grantsFor(kind: RoleKind, dept: Dept, custom: Grant[]): Grant[] {
+  if (kind === 'staff') return [{ permission: 'enter', dept }];
+  if (kind === 'accountant') return ACCOUNTANT;
+  if (kind === 'director') return [{ permission: 'review', dept: '*' }];
+  if (kind === 'admin') return [{ permission: 'admin', dept: '*' }];
+  return custom;
+}
+
+function GrantMatrix({ grants, onChange, allowAdmin, disabled }: { grants: Grant[]; onChange: (g: Grant[]) => void; allowAdmin: boolean; disabled: boolean }) {
+  const toggle = (permission: Permission, dept: Scope) => onChange(
+    has(grants, permission, dept) ? grants.filter(g => !(g.permission === permission && g.dept === dept)) : [...grants, { permission, dept }]);
+  return (
+    <>
+      <div className="table-wrap">
+        <table className="table grants-table">
+          <thead><tr><th>Участок</th><th>Вводит отчёт</th><th>Проверяет</th><th>Видит показатели</th></tr></thead>
+          <tbody>
+            {SCOPES.map(scope => (
+              <tr key={scope}>
+                <th scope="row">{scopeLabel(scope)}</th>
+                {(['enter', 'review', 'view'] as Permission[]).map(p => (
+                  <td key={p}>
+                    {p === 'enter' && scope === '*' ? <span className="muted">—</span> : (
+                      <input type="checkbox" aria-label={`${PERMISSION_LABEL[p]}: ${scopeLabel(scope)}`} checked={has(grants, p, scope)}
+                        disabled={disabled} onChange={() => toggle(p, scope)} />
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {allowAdmin && (
+        <label className="check">
+          <input type="checkbox" checked={has(grants, 'admin', '*')} disabled={disabled} onChange={() => toggle('admin', '*')} />
+          Администратор: сотрудники, справочник, настройки (без доступа к отчётам)
+        </label>
+      )}
+      <p className="muted small">«Проверяет» включает просмотр показателей этого участка.</p>
+    </>
+  );
+}
+
+/** The link to send: shown once, copied or shared straight to a messenger. */
+function AccessLinkBox({ link }: { link: AccessLink }) {
+  const [copied, setCopied] = useState(false);
+  const url = `${window.location.origin}${window.location.pathname}#/welcome/${link.token}`;
+  const until = formatDateLong(new Date(link.expiresAt).toISOString().slice(0, 10));
+  const message = `${link.name}, ваша ссылка для входа в ARZU: ${url}\nЛогин: ${link.login}. Откройте ссылку и придумайте пароль. Ссылка действует до ${until} и открывается один раз.`;
+  return (
+    <div className="link-box">
+      <p><strong>Ссылка для {link.name}</strong></p>
+      <input className="mono" readOnly value={url} onFocus={e => e.target.select()} aria-label="Ссылка для входа" />
+      <div className="btn-row">
+        <button type="button" className="btn btn-primary btn-small" onClick={async () => {
+          try { await navigator.clipboard.writeText(message); setCopied(true); } catch { setCopied(false); }
+        }}>{copied ? 'Скопировано' : 'Скопировать сообщение'}</button>
+        {'share' in navigator && (
+          <button type="button" className="btn btn-small" onClick={() => { void navigator.share({ text: message }).catch(() => undefined); }}>Отправить…</button>
+        )}
+      </div>
+      <p className="muted small">Отправьте сотруднику лично, например в WhatsApp. Действует до {until}, открывается один раз. Новая ссылка отменяет прежнюю.</p>
+    </div>
+  );
+}
+
 function UserDialog({ user, onClose, onSaved }: { user: UserRecord | null; onClose: () => void; onSaved: () => void }) {
+  const { me } = useSession();
+  const actorIsAdmin = isAdmin(me.grants);
+  // The director manages everyone except administrators and cannot change their own role.
+  const locked = !!user && !actorIsAdmin && isAdmin(user.grants);
+  const selfLocked = !!user && user.id === me.id && !actorIsAdmin;
+  const initial = roleOf(user?.grants ?? []);
   const [name, setName] = useState(user?.name ?? '');
   const [login, setLogin] = useState(user?.login ?? '');
   const [password, setPassword] = useState('');
+  const [access, setAccess] = useState<'link' | 'password'>('link');
   const [status, setStatus] = useState<'active' | 'disabled'>(user?.status ?? 'active');
-  const [grants, setGrants] = useState<Grant[]>(user?.grants ?? []);
+  const [kind, setKind] = useState<RoleKind>(initial.kind);
+  const [dept, setDept] = useState<Dept>(initial.dept);
+  const [custom, setCustom] = useState<Grant[]>(user?.grants ?? []);
+  const [link, setLink] = useState<AccessLink | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
 
-  const toggle = (permission: Permission, dept: Scope) => setGrants(list =>
-    has(list, permission, dept) ? list.filter(g => !(g.permission === permission && g.dept === dept)) : [...list, { permission, dept }]);
-  const preset = (kind: 'director' | 'admin' | 'accountant') => setGrants(
-    kind === 'director' ? [{ permission: 'review', dept: '*' }]
-      : kind === 'accountant' ? [{ permission: 'enter', dept: 'accounting' }, { permission: 'view', dept: 'finance' }, { permission: 'view', dept: 'sales' }]
-        : [{ permission: 'admin', dept: '*' }]);
+  async function makeLink(id: string) {
+    setLink(await api.post<AccessLink>(`/users/${id}/link`));
+  }
 
   async function save() {
     setBusy(true); setError(null);
+    const grants = grantsFor(kind, dept, custom);
     try {
-      if (user) await api.put(`/users/${user.id}`, { baseVersion: user.version, name, login, status, password: password || null, grants });
-      else await api.post('/users', { name, login, password, grants });
-      onSaved();
+      if (user) {
+        await api.put(`/users/${user.id}`, { baseVersion: user.version, name, login, status, password: password || null, grants });
+        onSaved();
+        return;
+      }
+      const { id } = await api.post<{ id: string }>('/users', { name, login, password: access === 'password' ? password : null, grants });
+      if (access === 'link') { await makeLink(id); setSaved(true); setBusy(false); } else onSaved();
     } catch (e) { setError(errorText(e)); setBusy(false); }
   }
 
+  if (saved && link) {
+    return (
+      <Modal title="Сотрудник добавлен" onClose={onSaved} footer={<button type="button" className="btn btn-primary" onClick={onSaved}>Готово</button>}>
+        <AccessLinkBox link={link} />
+      </Modal>
+    );
+  }
+
+  const roleOptions = ROLE_OPTIONS.filter(o => o.kind !== 'admin' || actorIsAdmin || kind === 'admin');
   return (
-    <Modal title={user ? 'Профиль сотрудника' : 'Новый сотрудник'} onClose={onClose} wide footer={
+    <Modal title={user ? 'Профиль сотрудника' : 'Новый сотрудник'} onClose={onClose} wide footer={locked ? (
+      <button type="button" className="btn" onClick={onClose}>Закрыть</button>
+    ) : (
       <>
         <button type="button" className="btn" onClick={onClose}>Отмена</button>
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>{busy ? 'Сохраняем…' : 'Сохранить'}</button>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>
+          {busy ? 'Сохраняем…' : !user && access === 'link' ? 'Добавить и получить ссылку' : 'Сохранить'}
+        </button>
       </>
-    }>
+    )}>
+      {locked && <Banner tone="info">Профилем администратора управляет администратор.</Banner>}
       <div className="row-2">
-        <Field label="Имя и фамилия" htmlFor="u-name"><input id="u-name" value={name} onChange={e => setName(e.target.value)} maxLength={80} /></Field>
-        <Field label="Логин" htmlFor="u-login" hint="Латиница, цифры, точка, дефис">
-          <input id="u-login" value={login} onChange={e => setLogin(e.target.value)} autoCapitalize="none" autoComplete="off" maxLength={40} />
+        <Field label="Имя и фамилия" htmlFor="u-name"><input id="u-name" value={name} onChange={e => setName(e.target.value)} maxLength={80} disabled={locked} /></Field>
+        <Field label="Логин" htmlFor="u-login" hint="Латиница, цифры, точка, дефис. Например: asan.b">
+          <input id="u-login" value={login} onChange={e => setLogin(e.target.value)} autoCapitalize="none" autoComplete="off" maxLength={40} disabled={locked} />
         </Field>
       </div>
-      <div className="row-2">
-        <Field label={user ? 'Новый пароль' : 'Пароль'} htmlFor="u-pass"
-          hint={!user ? 'Не короче 9 символов' : user.hasPassword ? 'Оставьте пустым, чтобы не менять' : 'Пароля ещё нет — задайте, чтобы сотрудник мог войти'}>
-          <input id="u-pass" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password" />
-        </Field>
-        {user && (
-          <div className="field">
-            <span className="field-label">Статус</span>
-            <Segmented label="Статус" value={status} onChange={setStatus} options={[{ value: 'active', label: 'Активен' }, { value: 'disabled', label: 'Отключён' }]} />
-          </div>
+
+      <fieldset className="roles" disabled={locked || selfLocked}>
+        <legend>Роль</legend>
+        {selfLocked && <p className="muted small">Свою роль и доступ меняет администратор.</p>}
+        {roleOptions.map(o => (
+          <label key={o.kind} className={`role${kind === o.kind ? ' role-on' : ''}`}>
+            <input type="radio" name="role" checked={kind === o.kind} onChange={() => setKind(o.kind)} />
+            <span><strong>{o.label}</strong><span className="muted small">{o.hint}</span></span>
+          </label>
+        ))}
+        {kind === 'staff' && (
+          <Field label="Участок" htmlFor="u-dept">
+            <select id="u-dept" value={dept} onChange={e => setDept(e.target.value as Dept)}>
+              {DAILY_DEPTS.map(d => <option key={d} value={d}>{DEPT_LABEL[d]}</option>)}
+            </select>
+          </Field>
         )}
-      </div>
-      <fieldset className="grants">
-        <legend>Права по участкам</legend>
-        <div className="btn-row">
-          <button type="button" className="btn btn-small" onClick={() => preset('director')}>Как руководитель</button>
-          <button type="button" className="btn btn-small" onClick={() => preset('accountant')}>Как бухгалтер</button>
-          <button type="button" className="btn btn-small" onClick={() => preset('admin')}>Как администратор</button>
-          <button type="button" className="btn btn-small btn-ghost" onClick={() => setGrants([])}>Очистить</button>
-        </div>
-        <div className="table-wrap">
-          <table className="table grants-table">
-            <thead><tr><th>Участок</th><th>Вводит отчёт</th><th>Проверяет</th><th>Видит показатели</th></tr></thead>
-            <tbody>
-              {SCOPES.map(scope => (
-                <tr key={scope}>
-                  <th scope="row">{scopeLabel(scope)}</th>
-                  {(['enter', 'review', 'view'] as Permission[]).map(p => (
-                    <td key={p}>
-                      {p === 'enter' && scope === '*' ? <span className="muted">—</span> : (
-                        <input type="checkbox" aria-label={`${PERMISSION_LABEL[p]}: ${scopeLabel(scope)}`} checked={has(grants, p, scope)} onChange={() => toggle(p, scope)} />
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <label className="check">
-          <input type="checkbox" checked={has(grants, 'admin', '*')} onChange={() => toggle('admin', '*')} />
-          Администратор: пользователи, справочник, настройки (без доступа к отчётам)
-        </label>
-        <p className="muted small">«Проверяет» включает просмотр показателей этого участка. Изменение логина, пароля, статуса или прав завершает сеансы сотрудника.</p>
+        {kind === 'custom' && <GrantMatrix grants={custom} onChange={setCustom} allowAdmin={actorIsAdmin} disabled={locked || selfLocked} />}
       </fieldset>
+
+      {!user && (
+        <fieldset className="roles">
+          <legend>Как сотрудник войдёт</legend>
+          <label className={`role${access === 'link' ? ' role-on' : ''}`}>
+            <input type="radio" name="access" checked={access === 'link'} onChange={() => setAccess('link')} />
+            <span><strong>Ссылкой (рекомендуется)</strong><span className="muted small">Вы отправите ссылку, сотрудник сам придумает пароль</span></span>
+          </label>
+          <label className={`role${access === 'password' ? ' role-on' : ''}`}>
+            <input type="radio" name="access" checked={access === 'password'} onChange={() => setAccess('password')} />
+            <span><strong>Задать пароль сейчас</strong><span className="muted small">Пароль придётся передать сотруднику</span></span>
+          </label>
+          {access === 'password' && (
+            <Field label="Пароль" htmlFor="u-pass" hint="Не короче 9 символов">
+              <input id="u-pass" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password" />
+            </Field>
+          )}
+        </fieldset>
+      )}
+
+      {user && !locked && (
+        <fieldset className="roles">
+          <legend>Вход</legend>
+          {!selfLocked && (
+            <div className="field">
+              <span className="field-label">Доступ</span>
+              <Segmented label="Доступ" value={status} onChange={setStatus} options={[{ value: 'active', label: 'Включён' }, { value: 'disabled', label: 'Отключён' }]} />
+              <span className="field-hint">Отключённый сотрудник не войдёт, его отчёты останутся.</span>
+            </div>
+          )}
+          <p className="muted small">{user.hasPassword ? 'Пароль задан. Если сотрудник его забыл — отправьте новую ссылку.' : 'Сотрудник ещё не задал пароль.'}</p>
+          {link ? <AccessLinkBox link={link} /> : (
+            <div className="btn-row">
+              <button type="button" className="btn btn-small" disabled={busy || user.status !== 'active'} onClick={async () => {
+                setError(null);
+                try { await makeLink(user.id); } catch (e) { setError(errorText(e)); }
+              }}>{user.hasPassword ? 'Ссылка для смены пароля' : 'Ссылка для входа'}</button>
+            </div>
+          )}
+          <details>
+            <summary className="muted small">Задать пароль вручную</summary>
+            <Field label="Новый пароль" htmlFor="u-pass" hint="Не короче 9 символов. Оставьте пустым, чтобы не менять">
+              <input id="u-pass" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password" />
+            </Field>
+          </details>
+          <p className="muted small">Изменение логина, пароля, доступа или роли завершает сеансы сотрудника.</p>
+        </fieldset>
+      )}
       {error && <Banner tone="error">{error}</Banner>}
     </Modal>
   );
+}
+
+function accessLabel(u: UserRecord) {
+  if (u.status !== 'active') return <span className="muted">Отключён</span>;
+  if (!u.hasPassword) return <span className="text-warn">Ждёт входа по ссылке</span>;
+  return 'Активен';
 }
 
 export function UsersPage() {
@@ -186,19 +339,21 @@ export function UsersPage() {
   return (
     <div className="page">
       <header className="page-head">
-        <div><h1>Пользователи</h1><p className="muted">Кто что вводит, проверяет и видит.</p></div>
-        <button type="button" className="btn btn-primary" onClick={() => setEditing('new')}>Добавить</button>
+        <div>
+          <h1>Сотрудники</h1>
+          <p className="muted">Кто что вводит, проверяет и видит. Новому сотруднику отправьте ссылку — пароль он придумает сам.</p>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={() => setEditing('new')}>Добавить сотрудника</button>
       </header>
       {error && <Banner tone="error">{error}</Banner>}
       {users && (
         <div className="table-wrap card">
           <table className="table table-click">
-            <thead><tr><th>Имя</th><th>Логин</th><th>Права</th><th>Статус</th></tr></thead>
+            <thead><tr><th>Имя</th><th>Логин</th><th>Роль</th><th>Вход</th></tr></thead>
             <tbody>
               {users.map(u => (
                 <tr key={u.id} tabIndex={0} onClick={() => setEditing(u)} onKeyDown={e => { if (e.key === 'Enter') setEditing(u); }}>
-                  <td>{u.name}</td><td>{u.login}</td><td>{describeGrants(u.grants)}</td>
-                  <td>{u.status === 'active' ? 'Активен' : 'Отключён'}{!u.hasPassword && <span className="muted"> · пароль не задан</span>}</td>
+                  <td>{u.name}</td><td>{u.login}</td><td>{roleLabel(u.grants)}</td><td>{accessLabel(u)}</td>
                 </tr>
               ))}
             </tbody>

@@ -92,6 +92,75 @@ describe('authentication', () => {
   });
 });
 
+describe('people and access', () => {
+  type Row = { id: string; login: string; name: string; version: number; status: string; hasPassword: boolean; grants: unknown[] };
+  const find = async (c: Client, login: string) => ((await c.get('/users')).body as Row[]).find(u => u.login === login)!;
+  const edit = (u: Row, change: Partial<{ status: string; grants: unknown[]; password: string | null }>) => ({
+    baseVersion: u.version, name: u.name, login: u.login, status: u.status, grants: u.grants, password: null, ...change,
+  });
+
+  it('lets the director add people with a one-time link and change roles, but not touch administrators', async () => {
+    const t = await team();
+    const created = await t.director.post('/users', { name: 'Новый кладовщик', login: 'new.sklad', password: null, grants: [{ permission: 'enter', dept: 'warehouse' }] });
+    expect(created.status).toBe(201);
+    const fresh = await find(t.director, 'new.sklad');
+    expect(fresh).toMatchObject({ status: 'active', hasPassword: false });
+    expect((await h.anonymous().post('/auth/login', { login: 'new.sklad', password: 'anything-at-all' })).status).toBe(401);
+
+    const link = await t.director.post(`/users/${created.body.id}/link`);
+    expect(link.status).toBe(201);
+    expect(link.body).toMatchObject({ name: 'Новый кладовщик', login: 'new.sklad' });
+    const anon = h.anonymous();
+    expect((await anon.post('/access/info', { token: link.body.token })).body).toEqual({ name: 'Новый кладовщик', login: 'new.sklad', firstTime: true });
+    expect((await anon.post('/access/password', { token: link.body.token, password: 'short' })).status).toBe(400);
+    const set = await anon.post('/access/password', { token: link.body.token, password: 'sklad-password-1' });
+    expect(set.status).toBe(200);
+    expect(set.body.user.grants).toEqual([{ permission: 'enter', dept: 'warehouse' }]);
+    expect((await anon.get('/me')).status).toBe(200); // signed in right away
+    expect((await h.anonymous().post('/access/password', { token: link.body.token, password: 'sklad-password-2' })).status).toBe(404); // one time only
+    expect((await h.anonymous().post('/auth/login', { login: 'new.sklad', password: 'sklad-password-1' })).status).toBe(200);
+
+    // Roles of ordinary staff: yes. Administrator rights, administrators and the director's own role: no.
+    const worker = await find(t.director, 'worker');
+    expect((await t.director.put(`/users/${worker.id}`, edit(worker, { grants: [{ permission: 'enter', dept: 'finance' }] }))).status).toBe(200);
+    expect((await t.director.post('/users', { name: 'Ещё админ', login: 'admin2', password: null, grants: [{ permission: 'admin', dept: '*' }] })).status).toBe(403);
+    const admin = await find(t.director, 'admin');
+    expect((await t.director.put(`/users/${admin.id}`, edit(admin, { status: 'disabled' }))).status).toBe(403);
+    expect((await t.director.post(`/users/${admin.id}/link`)).status).toBe(403);
+    const self = await find(t.director, 'yernar');
+    expect((await t.director.put(`/users/${self.id}`, edit(self, { grants: [{ permission: 'review', dept: 'production' }] }))).status).toBe(403);
+    expect((await t.director.put(`/users/${self.id}`, edit(self, { status: 'disabled' }))).status).toBe(403);
+    // A department reviewer is not the director.
+    const finReviewer = await h.user('fin-review', [{ permission: 'review', dept: 'finance' }]);
+    expect((await finReviewer.get('/users')).status).toBe(403);
+  });
+
+  it('a new link replaces the old one, resets a forgotten password and stops working for a disabled person', async () => {
+    const t = await team();
+    const worker = await find(t.admin, 'worker');
+    const first = await t.admin.post(`/users/${worker.id}/link`);
+    const second = await t.admin.post(`/users/${worker.id}/link`);
+    expect((await h.anonymous().post('/access/info', { token: first.body.token })).status).toBe(404);
+    expect((await h.anonymous().post('/access/info', { token: second.body.token })).body.firstTime).toBe(false);
+    expect((await h.anonymous().post('/access/password', { token: second.body.token, password: 'brand-new-pass-1' })).status).toBe(200);
+    expect((await t.worker.get('/me')).status).toBe(401); // the old session ends
+    expect((await h.anonymous().post('/auth/login', { login: 'worker', password: PASSWORD })).status).toBe(401);
+    expect((await h.anonymous().post('/auth/login', { login: 'worker', password: 'brand-new-pass-1' })).status).toBe(200);
+
+    const worker2 = await find(t.admin, 'worker2');
+    const pending = await t.admin.post(`/users/${worker2.id}/link`);
+    expect((await t.admin.put(`/users/${worker2.id}`, edit(worker2, { status: 'disabled' }))).status).toBe(200);
+    expect((await h.anonymous().post('/access/info', { token: pending.body.token })).status).toBe(404);
+    expect((await t.admin.post(`/users/${worker2.id}/link`)).status).toBe(400);
+
+    const finance = await find(t.admin, 'finance');
+    const old = await t.admin.post(`/users/${finance.id}/link`);
+    await h.db.prepare('UPDATE access_links SET expires_at = 0').run();
+    expect((await h.anonymous().post('/access/password', { token: old.body.token, password: 'too-late-pass-1' })).status).toBe(404);
+    expect((await h.anonymous().post('/access/info', { token: 'not-a-token' })).status).toBe(400);
+  });
+});
+
 describe('permissions', () => {
   it('limits every action to the right department and role', async () => {
     const t = await team();

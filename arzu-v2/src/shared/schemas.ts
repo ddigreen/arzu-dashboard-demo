@@ -125,8 +125,15 @@ const grantSchema = z.object({
 export const userCreateSchema = z.object({
   login: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,40}$/, 'Логин: 3–40 латинских букв, цифр, точек, дефисов'),
   name: z.string().trim().min(2).max(80),
-  password: z.string().min(9, 'Пароль не короче 9 символов').max(200),
+  /** null: the person sets a password through a one-time link. */
+  password: z.string().min(9, 'Пароль не короче 9 символов').max(200).nullable().default(null),
   grants: z.array(grantSchema).max(20),
+});
+const accessToken = z.string().regex(/^[a-f0-9]{64}$/, 'Ссылка повреждена. Откройте её целиком из сообщения.');
+export const accessTokenSchema = z.object({ token: accessToken });
+export const accessPasswordSchema = z.object({
+  token: accessToken,
+  password: z.string().min(9, 'Пароль не короче 9 символов').max(200),
 });
 export const userUpdateSchema = z.object({
   baseVersion: z.number().int().min(1),

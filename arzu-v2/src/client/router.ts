@@ -12,6 +12,19 @@ export function navigate(route: Route) {
   window.location.hash = '/' + route;
 }
 
+/** `#/welcome/<token>`: the one-time link a new employee gets to choose a password. */
+const parseWelcome = (): string | null => /^#\/welcome\/([a-f0-9]{64})$/.exec(window.location.hash)?.[1] ?? null;
+
+export function useWelcomeToken(): string | null {
+  const [token, setToken] = useState(parseWelcome);
+  useEffect(() => {
+    const on = () => setToken(parseWelcome());
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  return token;
+}
+
 /** Hash routing: works offline from the cached app shell and with SPA fallback. */
 export function useRoute(): Route | null {
   const [route, setRoute] = useState(parse);

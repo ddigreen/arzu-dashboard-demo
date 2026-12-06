@@ -167,14 +167,17 @@ describe('moving ARZU v17 data', () => {
     expect(result.warnings.some(w => w.includes('create-admin'))).toBe(true);
     expect((await signIn('boss')).status).toBe(401);
 
-    // An administrator (created by scripts/create-admin.mjs in real life) gives the director a password.
+    // An administrator (created by scripts/create-admin.mjs in real life) switches the director on
+    // and sends a one-time link; the director chooses the password.
     const admin = await h.user('restore-admin', [{ permission: 'admin', dept: '*' }]);
     const list = (await admin.get('/users')).body as Array<{ id: string; version: number; hasPassword: boolean; login: string; name: string; grants: unknown }>;
     const boss = list.find(u => u.login === 'boss')!;
     expect(boss.hasPassword).toBe(false);
-    const update = { baseVersion: boss.version, name: boss.name, login: boss.login, status: 'active', grants: boss.grants };
-    expect((await admin.put(`/users/${boss.id}`, { ...update, password: null })).status).toBe(400);
-    expect((await admin.put(`/users/${boss.id}`, { ...update, password: 'new-password-123' })).status).toBe(200);
+    const update = { baseVersion: boss.version, name: boss.name, login: boss.login, status: 'active', grants: boss.grants, password: null };
+    expect((await admin.put(`/users/${boss.id}`, update)).status).toBe(200);
+    const link = await admin.post(`/users/${boss.id}/link`);
+    expect(link.status).toBe(201);
+    expect((await h.anonymous().post('/access/password', { token: link.body.token, password: 'new-password-123' })).status).toBe(200);
     expect((await signIn('boss', 'new-password-123')).status).toBe(200);
   });
 });

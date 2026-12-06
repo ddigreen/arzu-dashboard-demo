@@ -7,7 +7,8 @@ import { CatalogPage, SettingsPage, UsersPage } from './pages/AdminPages';
 import { ReportPage } from './pages/ReportPage';
 import { RegistryPage, ReviewPage } from './pages/ReviewPage';
 import { TasksPage } from './pages/TasksPage';
-import { type Route, navigate, useRoute } from './router';
+import { WelcomePage } from './pages/WelcomePage';
+import { type Route, navigate, useRoute, useWelcomeToken } from './router';
 import { SessionContext, type SessionValue } from './session';
 
 const PULSE_MS = 20_000;
@@ -27,7 +28,7 @@ function navFor(me: Me): NavItem[] {
   if (DEPTS.some(d => canReadReports(g, d))) items.push({ route: 'registry', label: 'Реестр' });
   if (can(g, 'enter', 'accounting') || can(g, 'view', 'accounting')) items.push({ route: 'accounting', label: 'Бухгалтерия' });
   items.push({ route: 'catalog', label: 'Номенклатура' });
-  if (isAdmin(g)) items.push({ route: 'users', label: 'Пользователи' });
+  if (isAdmin(g) || isCompanyReviewer(g)) items.push({ route: 'users', label: 'Сотрудники' });
   if (isAdmin(g) || isCompanyReviewer(g) || can(g, 'review', 'finance')) items.push({ route: 'settings', label: 'Настройки' });
   return items;
 }
@@ -57,6 +58,7 @@ function Login({ onLogin }: { onLogin: (me: Me, today: string) => void }) {
         </label>
         {error && <Banner tone="error">{error}</Banner>}
         <button type="submit" className="btn btn-primary btn-wide" disabled={busy}>{busy ? 'Входим…' : 'Войти'}</button>
+        <p className="muted small">Нет пароля или забыли его? Попросите руководителя прислать ссылку для входа.</p>
       </form>
     </main>
   );
@@ -71,6 +73,8 @@ export function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const lastChange = useRef<string | null>(null);
   const route = useRoute();
+  const welcomeToken = useWelcomeToken();
+  const [welcomeUsed, setWelcomeUsed] = useState(false);
 
   useEffect(() => {
     api.get<{ user: Me; today: string }>('/me')
@@ -110,9 +114,12 @@ export function App() {
   }, [me, refreshPulse]);
 
   const nav = useMemo(() => (me ? navFor(me) : []), [me]);
+  const welcomeOpen = !!welcomeToken && !welcomeUsed;
   useEffect(() => {
+    // Leave a one-time link alone even if someone is already signed in on this device.
+    if (welcomeOpen) return;
     if (me && nav.length && (!route || !nav.some(n => n.route === route))) navigate(nav[0].route);
-  }, [me, nav, route]);
+  }, [me, nav, route, welcomeOpen]);
   useEffect(() => { setMenuOpen(false); }, [route]);
 
   const session: SessionValue | null = useMemo(
@@ -120,9 +127,14 @@ export function App() {
     [me, today, dataVersion, pulse.queue, refreshPulse],
   );
 
+  const signedIn = (user: Me, t: string) => { setMe(user); setToday(t); localStorage.setItem('arzu:last-me', JSON.stringify({ user, today: t })); };
+  // A one-time link opens its own page, signed in or not: setting the password signs that person in.
+  if (welcomeOpen) {
+    return <WelcomePage token={welcomeToken} onDone={(user, t) => { signedIn(user, t); setState('ready'); setWelcomeUsed(true); }} />;
+  }
   if (state === 'checking') return <div className="splash"><p className="wordmark wordmark-large">ARZU</p></div>;
   if (state === 'offline-unknown') return <main className="login"><Banner tone="warn">Нет связи с сервером. Подключитесь к интернету для первого входа.</Banner></main>;
-  if (!me || !session) return <Login onLogin={(user, t) => { setMe(user); setToday(t); localStorage.setItem('arzu:last-me', JSON.stringify({ user, today: t })); }} />;
+  if (!me || !session) return <Login onLogin={signedIn} />;
 
   const current = route && nav.some(n => n.route === route) ? route : nav[0]?.route;
 

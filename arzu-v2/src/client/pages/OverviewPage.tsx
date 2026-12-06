@@ -10,15 +10,21 @@ import { Banner, Segmented } from '../components/ui';
 import { navigate } from '../router';
 import { useSession } from '../session';
 
-type Preset = 'today' | '7' | '30' | 'month' | 'custom';
+type Preset = 'today' | '7' | '30' | 'month' | 'prev-month' | 'custom';
+const MAX_DAYS = 400; // the server refuses longer periods
 
-function rangeFor(preset: Preset, today: string, custom: { from: string; to: string }) {
+/** Quick choices only fill the two dates; the dates themselves are always visible and editable. */
+function rangeFor(preset: Exclude<Preset, 'custom'>, today: string) {
   if (preset === 'today') return { from: today, to: today };
   if (preset === '7') return { from: addDays(today, -6), to: today };
   if (preset === '30') return { from: addDays(today, -29), to: today };
-  if (preset === 'month') return { from: today.slice(0, 8) + '01', to: today };
-  return custom;
+  const monthStart = today.slice(0, 8) + '01';
+  if (preset === 'month') return { from: monthStart, to: today };
+  const prevEnd = addDays(monthStart, -1);
+  return { from: prevEnd.slice(0, 8) + '01', to: prevEnd };
 }
+
+const spanDays = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
 
 function CoverageNote({ c, dept }: { c: Coverage; dept: string }) {
   if (c.approved === c.expected) return <p className="kpi-note">{c.expected === 1 ? 'Отчёт за день подтверждён' : `Подтверждены все ${c.expected} дн.`}</p>;
@@ -39,8 +45,19 @@ const tiynAxis = (v: number) => {
 export function OverviewPage() {
   const { today, dataVersion, queue } = useSession();
   const [preset, setPreset] = useState<Preset>('30');
-  const [custom, setCustom] = useState({ from: addDays(today, -29), to: today });
-  const range = rangeFor(preset, today, custom);
+  const [range, setRange] = useState(() => rangeFor('30', today));
+  const choose = (p: Preset) => { setPreset(p); if (p !== 'custom') setRange(rangeFor(p, today)); };
+  // A typed date moves the other end if needed, so the period is never upside down or too long.
+  const setFrom = (from: string) => {
+    if (!from || from > today) return;
+    setPreset('custom');
+    setRange(r => ({ from, to: r.to < from ? from : spanDays(from, r.to) > MAX_DAYS ? addDays(from, MAX_DAYS - 1) : r.to }));
+  };
+  const setTo = (to: string) => {
+    if (!to || to > today) return;
+    setPreset('custom');
+    setRange(r => ({ to, from: r.from > to ? to : spanDays(r.from, to) > MAX_DAYS ? addDays(to, -(MAX_DAYS - 1)) : r.from }));
+  };
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ dept: Dept; date: string } | null>(null);
@@ -197,18 +214,17 @@ export function OverviewPage() {
         )}
       </header>
 
-      <div className="filters">
-        <Segmented label="Период" value={preset} onChange={setPreset} options={[
+      <div className="filters period">
+        <div className="period-dates" role="group" aria-label="Период">
+          <label htmlFor="period-from">с</label>
+          <input id="period-from" type="date" value={range.from} max={today} onChange={e => setFrom(e.target.value)} />
+          <label htmlFor="period-to">по</label>
+          <input id="period-to" type="date" value={range.to} max={today} onChange={e => setTo(e.target.value)} />
+        </div>
+        <Segmented label="Быстрый выбор" value={preset} onChange={choose} options={[
           { value: 'today', label: 'Сегодня' }, { value: '7', label: '7 дней' }, { value: '30', label: '30 дней' },
-          { value: 'month', label: 'Месяц' }, { value: 'custom', label: 'Свой' },
+          { value: 'month', label: 'Этот месяц' }, { value: 'prev-month', label: 'Прошлый месяц' },
         ]} />
-        {preset === 'custom' && (
-          <div className="date-range">
-            <input type="date" aria-label="С" value={custom.from} max={custom.to} onChange={e => e.target.value && setCustom(c => ({ ...c, from: e.target.value }))} />
-            <span>—</span>
-            <input type="date" aria-label="По" value={custom.to} min={custom.from} max={today} onChange={e => e.target.value && setCustom(c => ({ ...c, to: e.target.value }))} />
-          </div>
-        )}
       </div>
 
       {error && <Banner tone="error">{error}</Banner>}

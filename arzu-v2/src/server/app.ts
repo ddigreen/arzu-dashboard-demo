@@ -1,11 +1,11 @@
 import { Hono, type Context } from 'hono';
 import type { z } from 'zod';
-import { isAdmin } from '../shared/depts';
 import { todayIn } from '../shared/dates';
 import {
   articleBodySchema, articleUpdateSchema, classifySchema, correctionBodySchema, counterpartyBodySchema, counterpartyUpdateSchema,
   draftBodySchema, firstIssue, itemBodySchema, itemUpdateSchema, openingBodySchema, planBodySchema, returnBodySchema,
   taskBodySchema, taskStatusSchema, taskUpdateSchema, userCreateSchema, userUpdateSchema, versionBodySchema,
+  accessPasswordSchema, accessTokenSchema,
 } from '../shared/schemas';
 import {
   cashflow, classifyOperation, createArticle, createCounterparty, customerDebts, exportCsv, listArticles, listCounterparties, pnl,
@@ -21,7 +21,7 @@ import {
   discardCorrection, getDay, history, listReports, loadReport, pulse, review, reviewQueue, saveDraft, startCorrection, submit,
 } from './reports';
 import { sameOrigin } from './security';
-import { createUser, listUsers, updateUser } from './users';
+import { accessLinkInfo, createAccessLink, createUser, listUsers, mayManageUsers, setPasswordByLink, updateUser } from './users';
 
 export const app = new Hono<AppEnv>().basePath('/api');
 
@@ -64,6 +64,14 @@ app.post('/auth/login', async c => {
 app.post('/auth/logout', async c => {
   c.header('Set-Cookie', await logout(c.env, c.req.raw));
   return c.json({ ok: true });
+});
+
+// One-time links (no session yet). The token travels in the body, never in a URL the server logs.
+app.post('/access/info', async c => c.json(await accessLinkInfo(c.env.DB, (await body(c, accessTokenSchema)).token)));
+app.post('/access/password', async c => {
+  const { me, cookie } = await setPasswordByLink(c.env, c.req.url, await body(c, accessPasswordSchema));
+  c.header('Set-Cookie', cookie);
+  return c.json({ user: me, today: today(c) });
 });
 
 // Everything below requires a valid session.
@@ -191,13 +199,13 @@ app.get('/export/:kind{[a-z]+\\.csv}', async c => {
   });
 });
 
-// ---- users (administrator only) ----
+// ---- users (administrator and director; see users.ts for who may change whom) ----
 app.use('/users/*', async (c, next) => {
-  if (!isAdmin(c.get('user').grants)) throw forbidden('Пользователями управляет администратор.');
+  if (!mayManageUsers(c.get('user').grants)) throw forbidden('Сотрудниками управляют руководитель и администратор.');
   await next();
 });
 app.use('/users', async (c, next) => {
-  if (!isAdmin(c.get('user').grants)) throw forbidden('Пользователями управляет администратор.');
+  if (!mayManageUsers(c.get('user').grants)) throw forbidden('Сотрудниками управляют руководитель и администратор.');
   await next();
 });
 app.get('/users', async c => c.json(await listUsers(c.env.DB)));
@@ -209,3 +217,4 @@ app.put('/users/:id', async c => {
   await updateUser(c.env, c.get('user'), c.req.param('id'), await body(c, userUpdateSchema));
   return c.json({ ok: true });
 });
+app.post('/users/:id/link', async c => c.json(await createAccessLink(c.env.DB, c.get('user'), c.req.param('id')), 201));

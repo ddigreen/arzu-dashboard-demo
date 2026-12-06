@@ -353,6 +353,14 @@ export interface UserRecord {
   grants: Grant[];
 }
 
+/** One-time link to set a password; the token is shown once and only its hash is stored. */
+export interface AccessLink {
+  token: string;
+  expiresAt: number;
+  name: string;
+  login: string;
+}
+
 export interface Pulse {
   queue: number;
   changedAt: string | null;
