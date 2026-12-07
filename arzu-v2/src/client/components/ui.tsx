@@ -163,3 +163,25 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
     </div>
   );
 }
+
+/** A "?" next to a page title: a short explanation in plain words, opened on demand. */
+export function Help({ children, label = 'Что здесь и как этим пользоваться' }: { children: ReactNode; label?: string }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="help">
+      <button type="button" className="help-toggle" aria-expanded={open} aria-controls={id} aria-label={label} title={label} onClick={() => setOpen(o => !o)}>?</button>
+      {open && (
+        <div className="help-panel" id={id} role="note">
+          {children}
+          <button type="button" className="btn btn-small" onClick={() => setOpen(false)}>Понятно</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The «АРЗУ» plate from Ta-Mak's own brand image (see README, «Логотип»). */
+export function BrandLogo({ large = false }: { large?: boolean }) {
+  return <img className={large ? 'brand brand-large' : 'brand'} src="/brand/arzu-plate.jpg" alt="АРЗУ" width={512} height={120} />;
+}

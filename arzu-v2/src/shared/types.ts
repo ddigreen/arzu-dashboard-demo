@@ -353,6 +353,23 @@ export interface UserRecord {
   grants: Grant[];
 }
 
+/** People counted by role: switched on, and how many of them have not used their link yet. */
+export interface PeopleCount { total: number; waiting: number }
+
+/** What a new installation already has ("Первые шаги"). */
+export interface SetupStatus {
+  directors: PeopleCount;
+  staff: Record<'production' | 'warehouse' | 'sales' | 'finance', PeopleCount>;
+  accountants: PeopleCount;
+  finishedItems: number;
+  materials: number;
+  planSet: boolean;
+  openingSet: boolean;
+  /** Switched-on people who have not set a password yet. */
+  waitingForLink: number;
+  approvedReports: number;
+}
+
 /** One-time link to set a password; the token is shown once and only its hash is stored. */
 export interface AccessLink {
   token: string;

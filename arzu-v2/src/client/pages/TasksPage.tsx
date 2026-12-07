@@ -5,7 +5,7 @@ import { TASK_STATUS_LABEL, type Item, type Task, type TaskStatus } from '../../
 import { api, errorText } from '../api';
 import { itemLabel } from '../components/ProductionForm';
 import { TaskProgress } from '../components/TasksPanel';
-import { Banner, Empty, Field, Modal, NumberInput, Segmented } from '../components/ui';
+import { Banner, Empty, Field, Help, Modal, NumberInput, Segmented } from '../components/ui';
 import { useSession } from '../session';
 
 const ITEM_DEPTS: Dept[] = ['production', 'sales'];
@@ -150,7 +150,14 @@ export function TasksPage() {
   return (
     <div className="page page-narrow">
       <header className="page-head">
-        <div><h1>Задания</h1><p className="muted">Что нужно сделать участкам. Выполнение считается по ежедневным отчётам.</p></div>
+        <div>
+          <div className="title-row"><h1>Задания</h1><Help>
+            <p>Задание — что и сколько сделать к сроку, например «2 400 шт. печенья до пятницы».</p>
+            <p>Выполнение считается само по ежедневным отчётам участка — отдельно отмечать ничего не нужно. Отчёт можно сдать и без задания.</p>
+            <p>Черновик задания видят только руководители; после публикации — сотрудники участка.</p>
+          </Help></div>
+          <p className="muted">Что нужно сделать участкам. Выполнение считается по ежедневным отчётам.</p>
+        </div>
         {managed.length > 0 && <button type="button" className="btn btn-primary" onClick={() => setEditing('new')}>Новое задание</button>}
       </header>
       <div className="filters">

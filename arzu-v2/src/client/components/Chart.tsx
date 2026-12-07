@@ -3,6 +3,7 @@ import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/compon
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { useEffect, useRef } from 'react';
+import { type Theme, currentTheme, useTheme } from '../theme';
 
 echarts.use([BarChart, LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 
@@ -14,6 +15,26 @@ export const COLORS = {
   grid: '#e6e9ef',
   muted: '#6b7380',
 };
+
+// Charts are drawn on a canvas, so CSS variables do not reach them: in the dark theme the same
+// palette is swapped for lighter equivalents here.
+const DARK: Record<string, string> = {
+  [COLORS.blue]: '#5b84f5', [COLORS.violet]: '#9b82f0', [COLORS.gold]: '#d6a84c',
+  [COLORS.graphite]: '#d5dbe4', [COLORS.grid]: '#2b313b', [COLORS.muted]: '#98a1b0',
+};
+
+/** A palette colour as it should look in the current theme (also for legend swatches). */
+export const tone = (color: string, theme: Theme = currentTheme()) => (theme === 'dark' ? DARK[color] ?? color : color);
+
+function themed(value: unknown, theme: Theme): unknown {
+  if (theme === 'light') return value;
+  if (typeof value === 'string') return DARK[value] ?? value;
+  if (Array.isArray(value)) return value.map(v => themed(v, theme));
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, themed(v, theme)]));
+  }
+  return value; // functions (formatters) and anything else stay as they are
+}
 
 /** Thin React wrapper; a click on a bar/point reports the category (date) index. */
 export function Chart({ option, height = 280, onPick, label }: {
@@ -41,10 +62,17 @@ export function Chart({ option, height = 280, onPick, label }: {
     return () => { observer.disconnect(); instance.dispose(); chart.current = null; };
   }, []);
 
+  const theme = useTheme();
   useEffect(() => {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    chart.current?.setOption({ animation: !reduce, ...option }, { notMerge: true });
-  }, [option]);
+    const dark = theme === 'dark';
+    const tooltip = (option as { tooltip?: object }).tooltip;
+    chart.current?.setOption({
+      animation: !reduce,
+      ...(themed(option, theme) as object),
+      ...(tooltip && dark ? { tooltip: { ...tooltip, backgroundColor: '#20252c', borderColor: '#3a424e', textStyle: { color: '#e7eaf0' } } } : {}),
+    }, { notMerge: true });
+  }, [option, theme]);
 
   return <div className="chart" ref={ref} style={{ height }} role="img" aria-label={label} />;
 }

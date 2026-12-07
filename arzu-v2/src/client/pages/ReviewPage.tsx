@@ -4,7 +4,7 @@ import { addDays, formatDateShort } from '../../shared/dates';
 import { STATUS_LABEL, type ReportStatus, type ReportSummary } from '../../shared/types';
 import { api, errorText } from '../api';
 import { DayDialog, reportPeriod, summaryOf } from '../components/ReportView';
-import { Banner, Empty, StatusBadge } from '../components/ui';
+import { Banner, Empty, Help, StatusBadge } from '../components/ui';
 import { useSession } from '../session';
 
 export const summaryText = (r: ReportSummary): string => summaryOf(r);
@@ -26,7 +26,10 @@ export function ReviewPage() {
     <div className="page page-narrow">
       <header className="page-head">
         <div>
-          <h1>Проверка отчётов</h1>
+          <div className="title-row"><h1>Проверка отчётов</h1><Help>
+            <p>Здесь отчёты, которые сотрудники отправили на проверку. Откройте отчёт и проверьте цифры.</p>
+            <p>«Подтвердить» — цифры попадут в «Обзор». «Вернуть» — сотрудник увидит вашу причину и исправит отчёт.</p>
+          </Help></div>
           <p className="muted">Все отправленные отчёты за любые даты, сначала самые ранние.</p>
         </div>
       </header>
@@ -70,7 +73,13 @@ export function RegistryPage() {
 
   return (
     <div className="page">
-      <header className="page-head"><div><h1>Реестр отчётов</h1><p className="muted">Каждый отчёт с историей изменений.</p></div></header>
+      <header className="page-head"><div>
+        <div className="title-row"><h1>Реестр отчётов</h1><Help>
+          <p>Все отчёты по датам и участкам с их статусом: черновик, на проверке, возвращён, подтверждён.</p>
+          <p>Откройте любой отчёт, чтобы увидеть строки и историю: кто, когда и что менял.</p>
+        </Help></div>
+        <p className="muted">Каждый отчёт с историей изменений.</p>
+      </div></header>
       <div className="filters filters-wrap">
         <label>С <input type="date" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
         <label>По <input type="date" value={to} min={from} max={today} onChange={e => e.target.value && setTo(e.target.value)} /></label>

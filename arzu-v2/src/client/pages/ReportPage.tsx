@@ -15,7 +15,7 @@ import { ProductionForm, productionTotals } from '../components/ProductionForm';
 import { SalesForm } from '../components/SalesForm';
 import { type TaskFill, TasksPanel } from '../components/TasksPanel';
 import { WarehouseForm } from '../components/WarehouseForm';
-import { Banner, Confirm, StatusBadge } from '../components/ui';
+import { Banner, Confirm, Help, StatusBadge } from '../components/ui';
 import { cacheGet, cacheSet, newLineId } from '../offline';
 import { useSession } from '../session';
 import { type SyncState, useDraftEditor } from '../useDraftEditor';
@@ -41,7 +41,11 @@ export function ReportPage() {
     <div className="page page-narrow">
       <header className="page-head">
         <div>
-          <h1>Отчёт за день</h1>
+          <div className="title-row"><h1>Отчёт за день</h1><Help>
+            <p>Заполняйте в конце смены. Черновик сохраняется сам, даже без интернета, — его можно дописать позже, и он отправится, когда появится связь.</p>
+            <p>Когда всё готово — «Отправить на проверку». Руководитель подтвердит отчёт или вернёт с пояснением, что исправить.</p>
+            <p>Если работы не было, отметьте это галочкой вверху. Нашли ошибку в подтверждённом отчёте — «Исправить»: прежняя версия останется в истории.</p>
+          </Help></div>
           <p className="muted">{DEPT_LABEL[dept]} · {formatDateLong(date)}</p>
         </div>
         <div className="head-controls">

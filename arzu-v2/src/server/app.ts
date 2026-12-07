@@ -21,6 +21,7 @@ import {
   discardCorrection, getDay, history, listReports, loadReport, pulse, review, reviewQueue, saveDraft, startCorrection, submit,
 } from './reports';
 import { sameOrigin } from './security';
+import { setupStatus } from './setup';
 import { accessLinkInfo, createAccessLink, createUser, listUsers, mayManageUsers, setPasswordByLink, updateUser } from './users';
 
 export const app = new Hono<AppEnv>().basePath('/api');
@@ -209,6 +210,11 @@ app.use('/users', async (c, next) => {
   await next();
 });
 app.get('/users', async c => c.json(await listUsers(c.env.DB)));
+// "Первые шаги" for the same people who manage employees.
+app.get('/setup', async c => {
+  if (!mayManageUsers(c.get('user').grants)) throw forbidden('Настройку системы видят руководитель и администратор.');
+  return c.json(await setupStatus(c.env.DB));
+});
 app.post('/users', async c => {
   const id = await createUser(c.env, c.get('user'), await body(c, userCreateSchema));
   return c.json({ id }, 201);

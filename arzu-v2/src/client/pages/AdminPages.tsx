@@ -8,7 +8,8 @@ import type { AccessLink, CashOpening, Item, PlanEntry, UserRecord } from '../..
 import { api, errorText } from '../api';
 import { ItemDialog } from '../components/ItemDialog';
 import { itemLabel } from '../components/ProductionForm';
-import { Banner, Empty, Field, Modal, NumberInput, Segmented } from '../components/ui';
+import { Banner, Empty, Field, Help, Modal, NumberInput, Segmented } from '../components/ui';
+import { takeRouteParams } from '../router';
 import { useSession } from '../session';
 
 // ---------------- catalog ----------------
@@ -26,6 +27,11 @@ export function CatalogPage() {
     try { setItems(await api.get<Item[]>(`/items${manager ? '?archived=1' : ''}`)); setError(null); } catch (e) { setError(errorText(e)); }
   }, [manager]);
   useEffect(() => { void load(); }, [load]);
+  // From "Первые шаги": #/catalog?new=finished|material opens a new item of that group.
+  useEffect(() => {
+    const wanted = takeRouteParams().get('new');
+    if (wanted === 'finished' || wanted === 'material') { setKind(wanted); setEditing('new'); }
+  }, []);
 
   const mayCreate = manager || (kind === 'finished' ? can(me.grants, 'enter', 'production') || can(me.grants, 'enter', 'sales') : can(me.grants, 'enter', 'warehouse'));
   const shown = (items ?? []).filter(i => i.kind === kind && itemLabel(i).toLowerCase().includes(query.trim().toLowerCase()));
@@ -33,7 +39,14 @@ export function CatalogPage() {
   return (
     <div className="page">
       <header className="page-head">
-        <div><h1>Номенклатура</h1><p className="muted">Позиции, их упаковка и масса одной штуки.</p></div>
+        <div>
+          <div className="title-row"><h1>Номенклатура</h1><Help>
+            <p><strong>Готовая продукция</strong> — то, что выпускает цех и продаёт отдел продаж. Укажите упаковку (сколько штук в коробке или мешке) и массу одной штуки: тогда выпуск считается и в штуках, и в килограммах.</p>
+            <p><strong>Сырьё и материалы</strong> — то, что учитывает склад. Минимальный остаток подсветит, когда пора закупать.</p>
+            <p>Позиции, которые больше не выпускаются, отправляйте в архив: старые отчёты с ними не изменятся.</p>
+          </Help></div>
+          <p className="muted">Позиции, их упаковка и масса одной штуки.</p>
+        </div>
         {mayCreate && <button type="button" className="btn btn-primary" onClick={() => setEditing('new')}>Добавить позицию</button>}
       </header>
       <div className="filters">
@@ -185,13 +198,15 @@ function AccessLinkBox({ link }: { link: AccessLink }) {
   );
 }
 
-function UserDialog({ user, onClose, onSaved }: { user: UserRecord | null; onClose: () => void; onSaved: () => void }) {
+function UserDialog({ user, preset, onClose, onSaved }: {
+  user: UserRecord | null; preset?: { kind: RoleKind; dept: Dept }; onClose: () => void; onSaved: () => void;
+}) {
   const { me } = useSession();
   const actorIsAdmin = isAdmin(me.grants);
   // The director manages everyone except administrators and cannot change their own role.
   const locked = !!user && !actorIsAdmin && isAdmin(user.grants);
   const selfLocked = !!user && user.id === me.id && !actorIsAdmin;
-  const initial = roleOf(user?.grants ?? []);
+  const initial = preset ?? roleOf(user?.grants ?? []);
   const [name, setName] = useState(user?.name ?? '');
   const [login, setLogin] = useState(user?.login ?? '');
   const [password, setPassword] = useState('');
@@ -329,18 +344,35 @@ function accessLabel(u: UserRecord) {
 }
 
 export function UsersPage() {
+  const { refreshPulse } = useSession();
   const [users, setUsers] = useState<UserRecord[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<UserRecord | 'new' | null>(null);
+  const [preset, setPreset] = useState<{ kind: RoleKind; dept: Dept } | undefined>(undefined);
   const load = useCallback(async () => {
     try { setUsers(await api.get<UserRecord[]>('/users')); setError(null); } catch (e) { setError(errorText(e)); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  // From "Первые шаги": #/users?new=director|accountant|staff&dept=… opens a new employee with that role.
+  useEffect(() => {
+    const params = takeRouteParams();
+    const kind = params.get('new');
+    const dept = params.get('dept') as Dept | null;
+    if (kind === 'director' || kind === 'accountant' || kind === 'staff') {
+      setPreset({ kind, dept: dept && DAILY_DEPTS.includes(dept) ? dept : 'production' });
+      setEditing('new');
+    }
+  }, []);
   return (
     <div className="page">
       <header className="page-head">
         <div>
-          <h1>Сотрудники</h1>
+          <div className="title-row"><h1>Сотрудники</h1><Help>
+            <p>Каждый сотрудник входит под своим логином — так видно, кто какой отчёт ввёл.</p>
+            <p><strong>Новый сотрудник:</strong> «Добавить сотрудника» → имя, логин, роль → система даст ссылку. Отправьте её лично, например в WhatsApp: сотрудник откроет её и сам придумает пароль.</p>
+            <p><strong>Забыл пароль:</strong> откройте его карточку → «Ссылка для смены пароля».</p>
+            <p><strong>Ушёл с работы:</strong> «Доступ: Отключён». Его отчёты сохранятся.</p>
+          </Help></div>
           <p className="muted">Кто что вводит, проверяет и видит. Новому сотруднику отправьте ссылку — пароль он придумает сам.</p>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => setEditing('new')}>Добавить сотрудника</button>
@@ -360,7 +392,8 @@ export function UsersPage() {
           </table>
         </div>
       )}
-      {editing && <UserDialog user={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} />}
+      {editing && <UserDialog user={editing === 'new' ? null : editing} preset={editing === 'new' ? preset : undefined}
+        onClose={() => { setEditing(null); setPreset(undefined); }} onSaved={() => { setEditing(null); setPreset(undefined); refreshPulse(); void load(); }} />}
     </div>
   );
 }
@@ -399,7 +432,14 @@ export function SettingsPage() {
 
   return (
     <div className="page page-narrow">
-      <header className="page-head"><div><h1>Настройки</h1><p className="muted">План выпуска и начальный остаток денег — с датой начала действия.</p></div></header>
+      <header className="page-head"><div>
+        <div className="title-row"><h1>Настройки</h1><Help>
+          <p><strong>План выпуска</strong> — сколько штук в день должен выпускать цех. На «Обзоре» план показан пунктиром, а выпуск сравнивается с ним.</p>
+          <p><strong>Начальный остаток денег</strong> — сколько денег было на начало выбранного дня. От него считается остаток по ежедневным отчётам финансов.</p>
+          <p>Новое значение действует с указанной даты, прошлые дни считаются по прежнему.</p>
+        </Help></div>
+        <p className="muted">План выпуска и начальный остаток денег — с датой начала действия.</p>
+      </div></header>
       {error && <Banner tone="error">{error}</Banner>}
       {ok && <Banner tone="ok">{ok}</Banner>}
       {mayPlan && (

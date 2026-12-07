@@ -4,10 +4,12 @@ import { addDays, formatDateLong, formatDateShort } from '../../shared/dates';
 import { formatCount, formatGramsAsKg, formatMgAsKg, formatTiyn } from '../../shared/numbers';
 import type { Coverage, Metrics, PnlMonth, Task } from '../../shared/types';
 import { api, errorText } from '../api';
-import { COLORS, Chart } from '../components/Chart';
+import { COLORS, Chart, tone } from '../components/Chart';
+import { useTheme } from '../theme';
 import { DayDialog, monthTitle } from '../components/ReportView';
-import { Banner, Segmented } from '../components/ui';
+import { Banner, Help, Segmented } from '../components/ui';
 import { navigate } from '../router';
+import { setupProgress } from './StartPage';
 import { useSession } from '../session';
 
 type Preset = 'today' | '7' | '30' | 'month' | 'prev-month' | 'custom';
@@ -43,7 +45,9 @@ const tiynAxis = (v: number) => {
 };
 
 export function OverviewPage() {
-  const { today, dataVersion, queue } = useSession();
+  const { today, dataVersion, queue, setup } = useSession();
+  const theme = useTheme();
+  const setupState = setup ? setupProgress(setup) : null;
   const [preset, setPreset] = useState<Preset>('30');
   const [range, setRange] = useState(() => rangeFor('30', today));
   const choose = (p: Preset) => { setPreset(p); if (p !== 'custom') setRange(rangeFor(p, today)); };
@@ -198,7 +202,7 @@ export function OverviewPage() {
   const toggle = (k: keyof typeof series) => setSeries(s => ({ ...s, [k]: !s[k] }));
   const legendButton = (k: keyof typeof series, label: string, color: string) => (
     <button type="button" className={`legend-item${series[k] ? '' : ' off'}`} aria-pressed={series[k]} onClick={() => toggle(k)}>
-      <span className="swatch" style={{ background: color }} />{label}
+      <span className="swatch" style={{ background: tone(color, theme) }} />{label}
     </button>
   );
 
@@ -206,7 +210,11 @@ export function OverviewPage() {
     <div className="page">
       <header className="page-head">
         <div>
-          <h1>Обзор</h1>
+          <div className="title-row"><h1>Обзор</h1><Help>
+            <p>Все цифры — только по отчётам, которые подтвердил руководитель. Отправленные, но не проверенные отчёты сюда не попадают.</p>
+            <p>Период: две даты «с … по …» или быстрые кнопки. Карточки и графики сразу пересчитываются.</p>
+            <p>Пустой день на графике значит «отчёта нет», а не ноль. Нажмите на день на графике, чтобы открыть его отчёт.</p>
+          </Help></div>
           <p className="muted">{range.from === range.to ? formatDateLong(range.from) : `${formatDateLong(range.from)} — ${formatDateLong(range.to)}`} · только подтверждённые отчёты</p>
         </div>
         {queue > 0 && (
@@ -227,6 +235,11 @@ export function OverviewPage() {
         ]} />
       </div>
 
+      {setupState && !setupState.complete && (
+        <Banner tone="info" action={<button type="button" className="btn btn-small btn-primary" onClick={() => navigate('start')}>Первые шаги</button>}>
+          Система ещё настраивается: сделано {setupState.done} из {setupState.total} шагов. Пока участки не сдают отчёты, графики будут пустыми.
+        </Banner>
+      )}
       {error && <Banner tone="error">{error}</Banner>}
       {!metrics && !error && <p className="muted">Считаем показатели…</p>}
 

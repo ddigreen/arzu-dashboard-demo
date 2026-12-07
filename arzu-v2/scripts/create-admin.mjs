@@ -67,5 +67,7 @@ ${grant}`;
 
 // Wrangler from this project (npx can stall waiting for a prompt).
 const wrangler = fileURLToPath(new URL('../node_modules/wrangler/bin/wrangler.js', import.meta.url));
-execFileSync(process.execPath, [wrangler, 'd1', 'execute', 'DB', remote ? '--remote' : '--local', '--command', sql], { stdio: ['ignore', 'ignore', 'inherit'] });
+const persist = arg('persist-to'); // local only: a separate test database folder
+execFileSync(process.execPath, [wrangler, 'd1', 'execute', 'DB', remote ? '--remote' : '--local', ...(persist && !remote ? ['--persist-to', persist] : []), '--command', sql],
+  { stdio: ['ignore', 'ignore', 'inherit'] });
 console.log(message);

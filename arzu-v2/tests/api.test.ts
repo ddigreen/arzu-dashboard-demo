@@ -135,6 +135,26 @@ describe('people and access', () => {
     expect((await finReviewer.get('/users')).status).toBe(403);
   });
 
+  it('counts the first setup steps from the data itself, for the director and the administrator only', async () => {
+    const t = await team();
+    expect((await t.worker.get('/setup')).status).toBe(403);
+    const before = (await t.admin.get('/setup')).body;
+    expect(before).toMatchObject({
+      directors: { total: 1, waiting: 0 }, finishedItems: 0, materials: 0, planSet: false, openingSet: false, waitingForLink: 0, approvedReports: 0,
+      staff: { production: { total: 2, waiting: 0 }, warehouse: { total: 0, waiting: 0 }, sales: { total: 0, waiting: 0 }, finance: { total: 1, waiting: 0 } },
+    });
+    await t.director.post('/users', { name: 'Кладовщик', login: 'sklad.new', password: null, grants: [{ permission: 'enter', dept: 'warehouse' }] });
+    await product(t.director);
+    const after = (await t.director.get('/setup')).body;
+    expect(after.staff.warehouse).toEqual({ total: 1, waiting: 1 });
+    expect(after.waitingForLink).toBe(1);
+    expect(after.finishedItems).toBe(1);
+    // Switched-off people do not count.
+    const w2 = await find(t.admin, 'worker2');
+    await t.admin.put(`/users/${w2.id}`, edit(w2, { status: 'disabled' }));
+    expect((await t.admin.get('/setup')).body.staff.production).toEqual({ total: 1, waiting: 0 });
+  });
+
   it('a new link replaces the old one, resets a forgotten password and stops working for a disabled person', async () => {
     const t = await team();
     const worker = await find(t.admin, 'worker');

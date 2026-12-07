@@ -7,7 +7,7 @@ import type { Article, Cashflow, Counterparty, PnlMonth, Receivable } from '../.
 import { api, errorText } from '../api';
 import { COLORS, Chart } from '../components/Chart';
 import { monthTitle } from '../components/ReportView';
-import { Banner, Empty, Field, Modal, Segmented } from '../components/ui';
+import { Banner, Empty, Field, Help, Modal, Segmented } from '../components/ui';
 import { useSession } from '../session';
 import { DayEditor } from './ReportPage';
 
@@ -357,7 +357,14 @@ export function AccountingPage() {
   return (
     <div className="page">
       <header className="page-head">
-        <div><h1>Бухгалтерия</h1><p className="muted">Управленческий учёт: только подтверждённые руководителем отчёты.</p></div>
+        <div>
+          <div className="title-row"><h1>Бухгалтерия</h1><Help>
+            <p><strong>Прибыль</strong> = выручка из отчётов продаж − расходы из месячного отчёта бухгалтерии. Она появляется, когда месяц закончился и все его отчёты подтверждены.</p>
+            <p><strong>Движение денег</strong> — поступления и выплаты из ежедневных отчётов финансов, по статьям. <strong>Долги</strong> — кто из покупателей сколько должен.</p>
+            <p>Месячный отчёт с начислениями (зарплата, налоги, аренда) заполняет бухгалтер на вкладке «Месяц».</p>
+          </Help></div>
+          <p className="muted">Управленческий учёт: только подтверждённые руководителем отчёты.</p>
+        </div>
       </header>
       <nav className="tabs" aria-label="Разделы бухгалтерии">
         {tabs.map(t => <button key={t.value} type="button" className={t.value === tab ? 'active' : ''} aria-current={t.value === tab} onClick={() => setTab(t.value)}>{t.label}</button>)}
