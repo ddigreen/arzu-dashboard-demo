@@ -661,3 +661,27 @@ button.item-card:hover { border-color: var(--control-border-hover); }
 .item-edit .icon { width: 1.05rem; height: 1.05rem; }
 button.item-card:hover .item-edit, button.item-card:focus-visible .item-edit { background: var(--blue); color: #fff; border-color: var(--blue); }
 @media (max-width: 760px) { .item-edit { top: 0.9rem; right: 0.9rem; width: 2.1rem; height: 2.1rem; } }
+
+/* ---- production plan by product ---- */
+.plan-lines { list-style: none; margin: 0.35rem 0 0; padding: 0; display: grid; gap: 0.55rem; }
+.plan-lines li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.55rem; align-items: center; }
+.plan-line-body { display: grid; gap: 0.2rem; min-width: 0; }
+.plan-line-top { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.85rem; }
+.plan-line-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-line-top strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.plan-line-fact { font-size: 0.75rem; color: var(--muted); }
+.plan-lines .progress { height: 5px; }
+.plan-more { justify-self: start; font-size: 0.85rem; }
+.plan-rows { border: 1px solid var(--line); border-radius: 9px; padding: 0.75rem; display: grid; gap: 0.75rem; margin: 0; min-width: 0; }
+.plan-rows legend { font-weight: 600; padding: 0 0.3rem; }
+.plan-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) 150px auto; gap: 0.6rem; align-items: start; }
+.plan-row > .item-thumb { margin-top: 1.55rem; }
+.plan-row-remove { margin-top: 1.6rem; color: var(--muted); border-color: var(--line); }
+.plan-row-remove:hover { color: var(--red); border-color: var(--red-line); }
+.plan-total { margin: 0; padding-top: 0.6rem; border-top: 1px dashed var(--line); }
+.plan-history summary { cursor: pointer; font-weight: 600; }
+@media (max-width: 760px) {
+  .plan-row { grid-template-columns: 48px minmax(0, 1fr) auto; }
+  .plan-row > :nth-child(3) { grid-column: 2 / 3; }
+  .plan-row-remove { grid-row: 1; grid-column: 3; }
+}

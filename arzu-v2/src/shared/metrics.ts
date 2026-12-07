@@ -10,7 +10,7 @@
 
 import { daysInRange } from './dates';
 import type {
-  CashBalance, Coverage, FinanceDay, FinanceMetrics, MaterialStock, ProductionDay, ProductionMetrics, RawCheck, SalesByItem,
+  CashBalance, Coverage, FinanceDay, FinanceMetrics, MaterialStock, PlanItemProgress, ProductionDay, ProductionMetrics, RawCheck, SalesByItem,
   SalesDay, SalesMetrics, StockDiscrepancy, WarehouseDay, WarehouseMetrics,
 } from './types';
 
@@ -34,6 +34,8 @@ export interface FinanceRow {
 }
 
 export interface PlanRow { effectiveFrom: string; dailyPieces: number | null }
+export interface PlanLineRow { effectiveFrom: string; itemId: string; label: string; photo: string | null; dailyPieces: number }
+export interface ItemFactRow { date: string; itemId: string; pieces: number }
 export interface OpeningRow { date: string; amountTiyn: number }
 
 function coverage(days: string[], reported: Set<string>): Coverage {
@@ -42,9 +44,14 @@ function coverage(days: string[], reported: Set<string>): Coverage {
 }
 
 /** Plan in force on a date: the latest entry whose effectiveFrom ≤ date. */
-export function planOn(plans: PlanRow[], date: string): number | null {
+function planRowOn(plans: PlanRow[], date: string): PlanRow | null {
   let found: PlanRow | null = null;
   for (const p of plans) if (p.effectiveFrom <= date && (!found || p.effectiveFrom > found.effectiveFrom)) found = p;
+  return found;
+}
+
+export function planOn(plans: PlanRow[], date: string): number | null {
+  const found = planRowOn(plans, date);
   return found ? found.dailyPieces : null;
 }
 
@@ -91,8 +98,37 @@ export function productionMetrics(from: string, to: string, rows: ProductionRow[
     planAllDays,
     planReportedDays,
     planFactPct: planReportedDays ? Math.round((factOnPlannedDays / planReportedDays) * 1000) / 10 : null,
+    planByItem: [],
     days: out,
   };
+}
+
+/**
+ * Plan by product over a period. Each day counts the products of the plan in force that day; output is
+ * compared only on days with an approved report (a day without a report is unknown, not zero).
+ */
+export function planByItem(
+  from: string, to: string, plans: PlanRow[], lines: PlanLineRow[], reported: ReadonlySet<string>, facts: ItemFactRow[],
+): PlanItemProgress[] {
+  const fact = new Map<string, number>();
+  for (const f of facts) fact.set(`${f.date}|${f.itemId}`, (fact.get(`${f.date}|${f.itemId}`) ?? 0) + f.pieces);
+  const byVersion = new Map<string, PlanLineRow[]>();
+  for (const l of lines) byVersion.set(l.effectiveFrom, [...(byVersion.get(l.effectiveFrom) ?? []), l]);
+  const out = new Map<string, PlanItemProgress>();
+  for (const date of daysInRange(from, to)) {
+    const version = planRowOn(plans, date);
+    if (!version) continue;
+    for (const l of byVersion.get(version.effectiveFrom) ?? []) {
+      const row = out.get(l.itemId) ?? { itemId: l.itemId, label: l.label, photo: l.photo, plannedAllDays: 0, plannedReportedDays: 0, produced: 0, pct: null };
+      row.plannedAllDays += l.dailyPieces;
+      if (reported.has(date)) {
+        row.plannedReportedDays += l.dailyPieces;
+        row.produced += fact.get(`${date}|${l.itemId}`) ?? 0;
+      }
+      out.set(l.itemId, row);
+    }
+  }
+  return [...out.values()].map(r => ({ ...r, pct: r.plannedReportedDays ? Math.round((r.produced / r.plannedReportedDays) * 1000) / 10 : null }));
 }
 
 /**

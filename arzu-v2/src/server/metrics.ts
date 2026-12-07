@@ -1,10 +1,13 @@
 import { can, isAdmin, isCompanyReviewer } from '../shared/depts';
 import { MIN_DATE, addDays, isIsoDate } from '../shared/dates';
+import type { z } from 'zod';
 import {
-  type FinanceRow, type MaterialInfo, type OpeningRow, type PlanRow, type ProductionRow, type SalesRow, type WarehouseMove,
-  financeMetrics, productionMetrics, rawMaterialCheck, salesMetrics, warehouseMetrics,
+  type FinanceRow, type ItemFactRow, type MaterialInfo, type OpeningRow, type PlanLineRow, type PlanRow, type ProductionRow, type SalesRow,
+  type WarehouseMove, financeMetrics, planByItem, productionMetrics, rawMaterialCheck, salesMetrics, warehouseMetrics,
 } from '../shared/metrics';
-import type { CashOpening, Metrics, PlanEntry, SalesByItem, WarehouseMetrics } from '../shared/types';
+import type { planBodySchema } from '../shared/schemas';
+import type { CashOpening, Metrics, PlanEntry, PlanLine, SalesByItem, WarehouseMetrics } from '../shared/types';
+import { getItems } from './catalog';
 import { type SessionUser, badRequest, eventStatement, forbidden, nowIso } from './core';
 
 const MAX_RANGE_DAYS = 400;
@@ -12,6 +15,29 @@ const MAX_RANGE_DAYS = 400;
 export async function loadPlans(db: D1Database, upTo: string): Promise<PlanRow[]> {
   const { results } = await db.prepare('SELECT effective_from AS effectiveFrom, daily_pieces AS dailyPieces FROM plans WHERE effective_from <= ?')
     .bind(upTo).all<PlanRow>();
+  return results;
+}
+
+const PLAN_LINES_SQL = `SELECT pl.effective_from AS effectiveFrom, pl.item_id AS itemId, pl.daily_pieces AS dailyPieces,
+    i.name, i.variant, i.mg_per_piece AS mgPerPiece, (SELECT updated_at FROM item_photos WHERE item_id = i.id) AS photo
+  FROM plan_lines pl JOIN items i ON i.id = pl.item_id`;
+type PlanLineDbRow = { effectiveFrom: string; itemId: string; dailyPieces: number; name: string; variant: string | null; mgPerPiece: number | null; photo: string | null };
+const lineLabel = (r: { name: string; variant: string | null }) => (r.variant ? `${r.name} · ${r.variant}` : r.name);
+
+async function loadPlanLines(db: D1Database, upTo: string): Promise<PlanLineRow[]> {
+  const { results } = await db.prepare(`${PLAN_LINES_SQL} WHERE pl.effective_from <= ? ORDER BY pl.effective_from, pl.position`)
+    .bind(upTo).all<PlanLineDbRow>();
+  return results.map(r => ({ effectiveFrom: r.effectiveFrom, itemId: r.itemId, label: lineLabel(r), photo: r.photo, dailyPieces: r.dailyPieces }));
+}
+
+/** Approved output per day and product, for plan-by-product. */
+async function itemFacts(db: D1Database, from: string, to: string): Promise<ItemFactRow[]> {
+  const { results } = await db.prepare(
+    `SELECT r.date, l.item_id AS itemId, SUM(l.pieces) AS pieces
+     FROM reports r JOIN production_lines l ON l.report_id = r.id
+     WHERE r.dept = 'production' AND r.status = 'approved' AND r.date BETWEEN ? AND ? AND l.pieces IS NOT NULL
+     GROUP BY r.date, l.item_id`,
+  ).bind(from, to).all<ItemFactRow>();
   return results;
 }
 
@@ -156,8 +182,12 @@ export async function metrics(db: D1Database, user: SessionUser, from: string, t
   let sales = null;
   let warehouse = null;
   if (showProduction) {
-    const [rows, plans] = await Promise.all([productionRows(db, from, to), loadPlans(db, to)]);
+    const [rows, plans, lines] = await Promise.all([productionRows(db, from, to), loadPlans(db, to), loadPlanLines(db, to)]);
     production = productionMetrics(from, to, rows, plans);
+    if (lines.length) {
+      const reported = new Set(production.days.filter(d => d.reported).map(d => d.date));
+      production.planByItem = planByItem(from, to, plans, lines, reported, await itemFacts(db, from, to));
+    }
   }
   if (showFinance) {
     const openings = await loadOpenings(db, to);
@@ -181,23 +211,53 @@ export const mayPlan = (u: SessionUser) => isAdmin(u.grants) || isCompanyReviewe
 export const mayOpening = (u: SessionUser) => mayPlan(u) || can(u.grants, 'review', 'finance');
 
 export async function listSettings(db: D1Database) {
-  const [plans, openings] = await db.batch([
+  const [plans, lines, openings] = await db.batch([
     db.prepare(`SELECT p.effective_from AS effectiveFrom, p.daily_pieces AS dailyPieces, u.name AS setByName, p.set_at AS setAt
       FROM plans p LEFT JOIN users u ON u.id = p.set_by ORDER BY p.effective_from DESC`),
+    db.prepare(`${PLAN_LINES_SQL} ORDER BY pl.effective_from, pl.position`),
     db.prepare(`SELECT c.date, c.amount_tiyn AS amountTiyn, u.name AS setByName, c.set_at AS setAt
       FROM cash_openings c LEFT JOIN users u ON u.id = c.set_by ORDER BY c.date DESC`),
   ]);
-  return { plans: plans.results as unknown as PlanEntry[], openings: openings.results as unknown as CashOpening[] };
+  const byVersion = new Map<string, PlanLine[]>();
+  for (const r of lines.results as unknown as PlanLineDbRow[]) {
+    byVersion.set(r.effectiveFrom, [...(byVersion.get(r.effectiveFrom) ?? []),
+      { itemId: r.itemId, label: lineLabel(r), dailyPieces: r.dailyPieces, mgPerPiece: r.mgPerPiece, photo: r.photo }]);
+  }
+  return {
+    plans: (plans.results as unknown as Omit<PlanEntry, 'lines'>[]).map(p => ({ ...p, lines: byVersion.get(p.effectiveFrom) ?? [] })) as PlanEntry[],
+    openings: openings.results as unknown as CashOpening[],
+  };
 }
 
-export async function setPlan(db: D1Database, user: SessionUser, effectiveFrom: string, dailyPieces: number | null) {
+/**
+ * A plan from a date: either products with pieces per day (the total is their sum) or, as before, one total.
+ * Saving again for the same date replaces that version, products included.
+ */
+export async function setPlan(db: D1Database, user: SessionUser, input: z.infer<typeof planBodySchema>) {
   if (!mayPlan(user)) throw forbidden('План задаёт руководитель или администратор.');
+  const { effectiveFrom } = input;
   if (!isIsoDate(effectiveFrom) || effectiveFrom < MIN_DATE) throw badRequest('Некорректная дата начала действия плана.');
+  const lines = input.lines ?? [];
+  if (new Set(lines.map(l => l.itemId)).size !== lines.length) throw badRequest('Один и тот же товар указан в плане дважды.');
+  const items = await getItems(db, lines.map(l => l.itemId));
+  for (const l of lines) {
+    const item = items.get(l.itemId);
+    if (!item || item.kind !== 'finished') throw badRequest('В план можно включить только готовую продукцию из номенклатуры.');
+    if (item.status !== 'active') throw badRequest(`«${item.name}» в архиве — верните позицию из архива или выберите другую.`);
+  }
+  const total = input.lines ? (lines.length ? lines.reduce((s, l) => s + l.dailyPieces, 0) : null) : (input.dailyPieces ?? null);
+  const label = (id: string) => { const i = items.get(id)!; return i.variant ? `${i.name} · ${i.variant}` : i.name; };
+  const detail = lines.length
+    ? `с ${effectiveFrom}: ${lines.map(l => `${label(l.itemId)} — ${l.dailyPieces} шт.`).join('; ')} (итого ${total} шт./день)`
+    : `с ${effectiveFrom}: ${total ?? 'без плана'} шт./день`;
   await db.batch([
     db.prepare(`INSERT INTO plans (effective_from, daily_pieces, set_by, set_at) VALUES (?, ?, ?, ?)
       ON CONFLICT(effective_from) DO UPDATE SET daily_pieces = excluded.daily_pieces, set_by = excluded.set_by, set_at = excluded.set_at`)
-      .bind(effectiveFrom, dailyPieces, user.id, nowIso()),
-    eventStatement(db, user, 'settings', 'plan', 'План выпуска', `с ${effectiveFrom}: ${dailyPieces ?? 'без плана'} шт./день`),
+      .bind(effectiveFrom, total, user.id, nowIso()),
+    db.prepare('DELETE FROM plan_lines WHERE effective_from = ?').bind(effectiveFrom),
+    ...lines.map((l, i) => db.prepare('INSERT INTO plan_lines (effective_from, item_id, daily_pieces, position) VALUES (?, ?, ?, ?)')
+      .bind(effectiveFrom, l.itemId, l.dailyPieces, i)),
+    eventStatement(db, user, 'settings', 'plan', 'План выпуска', detail),
   ]);
 }
 

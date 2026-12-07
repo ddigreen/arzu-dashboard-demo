@@ -188,7 +188,7 @@ app.get('/warehouse/stock', async c => c.json(await stockBefore(c.env.DB, c.get(
 app.get('/settings', async c => c.json(await listSettings(c.env.DB)));
 app.put('/settings/plan', async c => {
   const b = await body(c, planBodySchema);
-  await setPlan(c.env.DB, c.get('user'), b.effectiveFrom, b.dailyPieces);
+  await setPlan(c.env.DB, c.get('user'), b);
   return c.json(await listSettings(c.env.DB));
 });
 app.put('/settings/opening', async c => {

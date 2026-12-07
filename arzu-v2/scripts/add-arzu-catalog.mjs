@@ -25,9 +25,16 @@ const q = v => (v === null ? 'NULL' : `'${String(v).replace(/'/g, "''")}'`);
 const same = it => `kind = 'finished' AND name = ${q(it.name)} AND IFNULL(variant, '') = ${q(it.variant ?? '')}`;
 const actor = `COALESCE((SELECT id FROM users WHERE login = 'admin'), 'arzu-catalog')`;
 
+// Order as on the site; flour after everything, including items added by hand (they sort at 500).
+const GROUP_ORDER = { 'Жайма': 100, 'Лапша': 200, 'Макароны': 300, 'Мука': 900 };
+const seen = {};
+
 const statements = [];
 const missing = [];
 for (const it of catalog.items) {
+  if (!(it.group in GROUP_ORDER)) throw new Error(`Неизвестная группа «${it.group}» у ${it.key}`);
+  seen[it.group] = (seen[it.group] ?? 0) + 1;
+  const order = GROUP_ORDER[it.group] + seen[it.group];
   if (!/^[a-z0-9-]+$/.test(it.key) || !it.name || !(it.grams > 0)) throw new Error(`Неверная строка каталога: ${JSON.stringify(it)}`);
   const id = `it_arzu_${it.key.replace(/-/g, '_')}`;
   const label = it.variant ? `${it.name} · ${it.variant}` : it.name;
@@ -36,6 +43,7 @@ for (const it of catalog.items) {
 SELECT ${q(id)}, 'finished', ${q(it.name)}, ${q(it.variant)}, NULL, ${Math.round(it.grams * 1000)}, NULL, 'active', 1, ${actor}, ${q(now)}, ${q(now)}
 WHERE NOT EXISTS (SELECT 1 FROM items WHERE ${same(it)});`,
     `INSERT OR IGNORE INTO item_units (item_id, unit, pieces_per_unit) SELECT id, 'шт.', 1 FROM items WHERE id = ${q(id)};`,
+    `UPDATE items SET sort_order = ${order} WHERE ${same(it)} AND sort_order IS NULL;`,
     `INSERT OR IGNORE INTO events (id, at, actor_id, actor_name, entity, entity_id, action, detail)
 SELECT ${q('ev_arzu_' + it.key)}, ${q(now)}, NULL, 'Каталог arzu.com.kz', 'item', id, 'Позиция создана', ${q(`${label} · ${it.page}`)} FROM items WHERE id = ${q(id)};`,
   );

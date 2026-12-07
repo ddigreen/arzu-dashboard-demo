@@ -151,7 +151,13 @@ export const userUpdateSchema = z.object({
 
 export const planBodySchema = z.object({
   effectiveFrom: z.string(),
-  dailyPieces: z.number().int().min(0).max(1_000_000_000).nullable(),
+  /** A total without products (older plans). Ignored when `lines` is given. */
+  dailyPieces: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
+  /** Products and pieces per day; the total is their sum. An empty list — no plan from this date. */
+  lines: z.array(z.object({
+    itemId: z.string().min(1).max(80),
+    dailyPieces: z.number().int().min(1).max(1_000_000_000),
+  })).max(200).optional(),
 });
 export const openingBodySchema = z.object({
   date: z.string(),

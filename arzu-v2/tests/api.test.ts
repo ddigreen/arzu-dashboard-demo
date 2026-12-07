@@ -783,3 +783,44 @@ describe('product photos in the catalog', () => {
     expect((await t.worker.raw(`/items/${item.id}/photo`)).status).toBe(404);
   });
 });
+
+describe('production plan by product', () => {
+  it('stores products and pieces, keeps the total as their sum and shows plan against fact per product', async () => {
+    const t = await team();
+    const a = await product(t.director, 300_000, 'Arzu Жайма');
+    const b = await product(t.director, 980_000, 'Астау');
+    const flour = (await t.director.post('/items', { kind: 'material', name: 'Мука', variant: null, sku: null, mgPerPiece: null, units: [], minStockG: null })).body;
+    const from = addDays(today, -2);
+
+    // Only managers; only finished products from the catalog; each product once.
+    expect((await t.worker.put('/settings/plan', { effectiveFrom: from, lines: [{ itemId: a.id, dailyPieces: 10 }] })).status).toBe(403);
+    expect((await t.director.put('/settings/plan', { effectiveFrom: from, lines: [{ itemId: flour.id, dailyPieces: 10 }] })).status).toBe(400);
+    expect((await t.director.put('/settings/plan', { effectiveFrom: from, lines: [{ itemId: 'it_missing', dailyPieces: 10 }] })).status).toBe(400);
+    expect((await t.director.put('/settings/plan', {
+      effectiveFrom: from, lines: [{ itemId: a.id, dailyPieces: 10 }, { itemId: a.id, dailyPieces: 5 }],
+    })).status).toBe(400);
+
+    const saved = await t.director.put('/settings/plan', { effectiveFrom: from, lines: [{ itemId: a.id, dailyPieces: 600 }, { itemId: b.id, dailyPieces: 400 }] });
+    expect(saved.status).toBe(200);
+    const plan = saved.body.plans.find((p: { effectiveFrom: string }) => p.effectiveFrom === from);
+    expect(plan.dailyPieces).toBe(1000);
+    expect(plan.lines.map((l: { label: string; dailyPieces: number }) => [l.label, l.dailyPieces])).toEqual([['Arzu Жайма · 300 г', 600], ['Астау · 980 г', 400]]);
+
+    // One approved day: 25 boxes × 20 of "a", nothing of "b".
+    await approvedProduction(t, from, a.id, 25);
+    const m = (await t.director.get(`/metrics?from=${from}&to=${from}`)).body;
+    expect(m.production.days[0].plan).toBe(1000);
+    const byItem = new Map(m.production.planByItem.map((r: { itemId: string }) => [r.itemId, r]));
+    expect(byItem.get(a.id)).toMatchObject({ plannedReportedDays: 600, produced: 500, pct: 83.3 });
+    expect(byItem.get(b.id)).toMatchObject({ plannedReportedDays: 400, produced: 0, pct: 0 });
+
+    // Saving the same date again replaces the products; an empty list means no plan from that date.
+    const again = await t.director.put('/settings/plan', { effectiveFrom: from, lines: [{ itemId: b.id, dailyPieces: 300 }] });
+    expect(again.body.plans.find((p: { effectiveFrom: string }) => p.effectiveFrom === from).lines).toHaveLength(1);
+    const none = await t.director.put('/settings/plan', { effectiveFrom: from, lines: [] });
+    expect(none.body.plans.find((p: { effectiveFrom: string }) => p.effectiveFrom === from)).toMatchObject({ dailyPieces: null, lines: [] });
+    // A total without products still works (as plans moved from v17).
+    const total = await t.director.put('/settings/plan', { effectiveFrom: from, dailyPieces: 1200 });
+    expect(total.body.plans.find((p: { effectiveFrom: string }) => p.effectiveFrom === from)).toMatchObject({ dailyPieces: 1200, lines: [] });
+  });
+});

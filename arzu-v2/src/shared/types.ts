@@ -236,6 +236,8 @@ export interface ProductionMetrics {
   planAllDays: number | null;
   planReportedDays: number | null;
   planFactPct: number | null;
+  /** Plan by product (only when the plan names products). */
+  planByItem: PlanItemProgress[];
   days: ProductionDay[];
 }
 
@@ -354,11 +356,33 @@ export interface Metrics {
   rawCheck: RawCheck | null;
 }
 
+export interface PlanLine {
+  itemId: string;
+  /** Current catalog name and pack size. */
+  label: string;
+  dailyPieces: number;
+  mgPerPiece: number | null;
+  photo: string | null;
+}
+
 export interface PlanEntry {
   effectiveFrom: string;
+  /** The day's total: the sum of `lines`, or a total without products. Null — no plan. */
   dailyPieces: number | null;
+  lines: PlanLine[];
   setByName: string | null;
   setAt: string;
+}
+
+/** One product of the plan over a period: planned on all days, on days with an approved report, and made. */
+export interface PlanItemProgress {
+  itemId: string;
+  label: string;
+  photo: string | null;
+  plannedAllDays: number;
+  plannedReportedDays: number;
+  produced: number;
+  pct: number | null;
 }
 
 export interface CashOpening {

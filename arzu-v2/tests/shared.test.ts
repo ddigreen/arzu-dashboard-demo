@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, daysInRange, todayIn } from '../src/shared/dates';
 import { can } from '../src/shared/depts';
-import { cashBalance, financeMetrics, planOn, productionMetrics, rawMaterialCheck, salesMetrics, warehouseMetrics } from '../src/shared/metrics';
+import { cashBalance, financeMetrics, planByItem, planOn, productionMetrics, rawMaterialCheck, salesMetrics, warehouseMetrics } from '../src/shared/metrics';
 import {
   NumberError, formatMgAsKg, formatTiyn, parseCount, parseGramsToMg, parseKgToGrams, parseMoneyToTiyn, piecesFor, weightMgFor,
 } from '../src/shared/numbers';
@@ -91,6 +91,29 @@ describe('metrics', () => {
     expect(m.planAllDays).toBe(100 + 100 + 200 + 200);
     expect(m.planReportedDays).toBe(300);
     expect(m.planFactPct).toBe(100);
+  });
+
+  it('counts the plan by product: the version in force each day, fact only on reported days', () => {
+    const plans = [{ effectiveFrom: '2026-11-01', dailyPieces: 100 }, { effectiveFrom: '2026-11-03', dailyPieces: 150 }];
+    const lines = [
+      { effectiveFrom: '2026-11-01', itemId: 'a', label: 'Жайма · 300 г', photo: null, dailyPieces: 60 },
+      { effectiveFrom: '2026-11-01', itemId: 'b', label: 'Астау · 980 г', photo: null, dailyPieces: 40 },
+      // From the 3rd: more of "a", "b" dropped, "c" added.
+      { effectiveFrom: '2026-11-03', itemId: 'a', label: 'Жайма · 300 г', photo: null, dailyPieces: 100 },
+      { effectiveFrom: '2026-11-03', itemId: 'c', label: 'Перья · 400 г', photo: null, dailyPieces: 50 },
+    ];
+    const reported = new Set(['2026-11-01', '2026-11-03']); // the 2nd and the 4th have no approved report
+    const facts = [
+      { date: '2026-11-01', itemId: 'a', pieces: 60 }, { date: '2026-11-01', itemId: 'b', pieces: 20 },
+      { date: '2026-11-03', itemId: 'a', pieces: 80 }, { date: '2026-11-03', itemId: 'c', pieces: 50 },
+      { date: '2026-11-02', itemId: 'a', pieces: 999 }, // not a reported day: ignored
+    ];
+    const byId = new Map(planByItem('2026-11-01', '2026-11-04', plans, lines, reported, facts).map(r => [r.itemId, r]));
+    expect(byId.get('a')).toMatchObject({ plannedAllDays: 60 + 60 + 100 + 100, plannedReportedDays: 160, produced: 140, pct: 87.5 });
+    expect(byId.get('b')).toMatchObject({ plannedAllDays: 80, plannedReportedDays: 40, produced: 20, pct: 50 });
+    expect(byId.get('c')).toMatchObject({ plannedAllDays: 100, plannedReportedDays: 50, produced: 50, pct: 100 });
+    // A plan that is only a total has no products to show.
+    expect(planByItem('2026-11-01', '2026-11-04', [{ effectiveFrom: '2026-11-01', dailyPieces: 100 }], [], reported, facts)).toEqual([]);
   });
 
   it('reports how much of the output has a known weight', () => {

@@ -12,6 +12,8 @@ interface ItemRow {
   mg_per_piece: number | null; min_stock_g: number | null; status: 'active' | 'archived'; version: number; photo_at: string | null;
 }
 
+/** Where items without an order stand: after the ARZU pasta, before the flour (scripts/add-arzu-catalog.mjs). */
+const DEFAULT_ORDER = 500;
 const ITEM_COLUMNS = 'items.*, (SELECT updated_at FROM item_photos WHERE item_id = items.id) AS photo_at';
 export const ITEM_PHOTO_MAX_BYTES = 400_000;
 
@@ -50,7 +52,7 @@ export async function listItems(db: D1Database, user: SessionUser, includeArchiv
   const showArchived = includeArchived && manager(user);
   const marks = kinds.map(() => '?').join(', ');
   const [items, units] = await db.batch([
-    db.prepare(`SELECT ${ITEM_COLUMNS} FROM items WHERE kind IN (${marks}) ${showArchived ? '' : "AND status = 'active'"} ORDER BY name, variant`)
+    db.prepare(`SELECT ${ITEM_COLUMNS} FROM items WHERE kind IN (${marks}) ${showArchived ? '' : "AND status = 'active'"} ORDER BY COALESCE(sort_order, ${DEFAULT_ORDER}), name, mg_per_piece, variant`)
       .bind(...kinds),
     db.prepare('SELECT item_id, unit, pieces_per_unit AS piecesPerUnit FROM item_units'),
   ]);

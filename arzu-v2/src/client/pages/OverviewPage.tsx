@@ -370,7 +370,7 @@ export function OverviewPage() {
                 sub={[p.planFactPct !== null ? `${pct(p.planFactPct)} плана` : '', p.weightKnownMg ? formatMgAsKg(p.weightKnownMg) : ''].filter(Boolean).join(' · ')}
                 note={p.coverage.approved < p.coverage.expected ? <CoverageNote c={p.coverage} dept="Производство" /> : undefined} />
             )}
-            {p && <PlanCard onChanged={() => void load()} />}
+            {p && <PlanCard progress={p.planByItem ?? []} onChanged={() => void load()} />}
             {sl && (
               <KeyStat label="Выручка" value={tiyn(sl.revenueTiyn)} delta={change(sl.revenueTiyn, prev?.sales?.revenueTiyn, sl.coverage, prev?.sales?.coverage)}
                 sub={sl.soldPieces !== null ? `продано ${formatCount(sl.soldPieces)} шт.` : undefined} />
