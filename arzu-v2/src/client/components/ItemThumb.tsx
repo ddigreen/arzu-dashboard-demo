@@ -1,10 +1,11 @@
 import type { Item } from '../../shared/types';
 import { Icon } from './Icon';
 
-/** The product photo as a small square; a neutral box when the item has none. */
-export function ItemThumb({ item, size = 40 }: { item: Pick<Item, 'id' | 'photo'>; size?: number }) {
-  const style = { width: size, height: size };
+/** The product photo as a square: `size` px, or the full width of its card (`fill`); a neutral box without a photo. */
+export function ItemThumb({ item, size = 40, fill = false }: { item: Pick<Item, 'id' | 'photo'>; size?: number; fill?: boolean }) {
+  const style = fill ? undefined : { width: size, height: size };
+  const cls = `item-thumb${fill ? ' item-thumb-fill' : ''}`;
   return item.photo
-    ? <img className="item-thumb" style={style} src={`/api/items/${item.id}/photo?v=${encodeURIComponent(item.photo)}`} alt="" loading="lazy" />
-    : <span className="item-thumb item-thumb-empty" style={style} aria-hidden="true"><Icon name="box" /></span>;
+    ? <img className={cls} style={style} src={`/api/items/${item.id}/photo?v=${encodeURIComponent(item.photo)}`} alt="" loading="lazy" />
+    : <span className={`${cls} item-thumb-empty`} style={style} aria-hidden="true"><Icon name="box" /></span>;
 }

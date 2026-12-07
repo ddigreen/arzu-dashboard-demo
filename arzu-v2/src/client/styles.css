@@ -506,6 +506,7 @@ input[type='checkbox'] { width: 1.2rem; height: 1.2rem; min-height: 0; accent-co
 .profile-who { display: grid; gap: 0.45rem; min-width: 0; flex: 1 1 240px; }
 .profile-who h2 { font-size: 1.25rem; }
 label.btn { cursor: pointer; }
+a.btn { text-decoration: none; }
 .btn-disabled { opacity: 0.55; pointer-events: none; }
 .btn .icon { width: 18px; height: 18px; }
 .login-note { text-align: left; }
@@ -625,3 +626,38 @@ tr.table-click { cursor: pointer; }
 .item-thumb-empty .icon { width: 45%; height: 45%; }
 .item-photo { display: flex; gap: 0.9rem; align-items: center; padding: 0.75rem; border: 1px solid var(--line); border-radius: 9px; }
 .item-photo-side { display: grid; gap: 0.4rem; min-width: 0; }
+
+/* ---- settings: link to one's own profile ---- */
+.settings-profile { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.settings-profile-who { flex: 1 1 180px; min-width: 0; display: grid; gap: 0.15rem; }
+.settings-profile-who h3 { margin: 0; }
+
+/* ---- catalog as product cards ---- */
+.item-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--gap); }
+.item-card {
+  width: 100%; height: 100%; text-align: left; font: inherit; color: inherit; display: grid; grid-template-rows: auto auto 1fr auto; gap: 0.4rem;
+  align-content: start; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.75rem; box-shadow: var(--shadow);
+}
+button.item-card { cursor: pointer; transition: border-color 0.15s, transform 0.15s; }
+button.item-card:hover { border-color: var(--control-border-hover); }
+@media (prefers-reduced-motion: no-preference) { button.item-card:hover { transform: translateY(-2px); } }
+.item-card-archived { opacity: 0.6; }
+.item-thumb-fill { width: 100%; height: auto; aspect-ratio: 1 / 1; padding: 0.5rem; margin-bottom: 0.2rem; }
+.item-thumb-fill.item-thumb-empty .icon { width: 30%; height: 30%; }
+.item-card-name { font-weight: 700; font-size: 1rem; line-height: 1.25; }
+.item-card-meta { color: var(--muted); font-size: 0.85rem; line-height: 1.35; }
+.item-card-tags { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
+@media (max-width: 760px) {
+  .item-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .item-card { padding: 0.6rem; }
+  .item-card-name { font-size: 0.92rem; }
+}
+/* Pencil in the corner of each product card: the whole card opens the editor, the pencil shows it can. */
+.item-card { position: relative; }
+.item-edit {
+  position: absolute; top: 1.1rem; right: 1.1rem; display: grid; place-items: center; width: 2.3rem; height: 2.3rem; border-radius: 50%;
+  background: var(--card); color: var(--blue); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+.item-edit .icon { width: 1.05rem; height: 1.05rem; }
+button.item-card:hover .item-edit, button.item-card:focus-visible .item-edit { background: var(--blue); color: #fff; border-color: var(--blue); }
+@media (max-width: 760px) { .item-edit { top: 0.9rem; right: 0.9rem; width: 2.1rem; height: 2.1rem; } }

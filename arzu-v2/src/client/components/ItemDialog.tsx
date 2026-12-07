@@ -77,7 +77,7 @@ export function ItemDialog({ item, kind, canChooseKind, canArchive, onClose, onS
           options={[{ value: 'finished', label: 'Готовая продукция' }, { value: 'material', label: 'Сырьё и материалы' }]} />
       )}
       <Field label="Название" htmlFor="item-name">
-        <input id="item-name" value={name} onChange={e => setName(e.target.value)} maxLength={120} placeholder={material ? 'Мука пшеничная' : 'Печенье овсяное'} />
+        <input id="item-name" value={name} onChange={e => setName(e.target.value)} maxLength={120} placeholder={material ? 'Мука пшеничная' : 'Arzu Жайма'} />
       </Field>
       <div className="row-2">
         <Field label={material ? 'Сорт / вариант' : 'Фасовка / вариант'} htmlFor="item-variant" hint={material ? 'Например, высший сорт' : 'Например, 300 г'}>
@@ -144,7 +144,7 @@ function ItemPhoto({ item, onChanged }: { item: Item; onChanged?: () => void }) 
   const shown = { id: item.id, photo };
   return (
     <div className="item-photo">
-      <ItemThumb item={shown} size={88} />
+      <ItemThumb item={shown} size={128} />
       <div className="item-photo-side">
         <span className="field-label">Фото упаковки</span>
         <div className="btn-row">

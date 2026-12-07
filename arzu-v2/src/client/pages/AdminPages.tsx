@@ -13,11 +13,14 @@ import { ItemThumb } from '../components/ItemThumb';
 import { itemLabel } from '../components/ProductionForm';
 import { Banner, Empty, Field, Help, Modal, Segmented, Skeleton } from '../components/ui';
 import {
-  ROLE_OPTIONS, type RoleKind, SCOPES, grantsFor, has, roleLabel, roleOf, scopeLabel,
+  ROLE_OPTIONS, type RoleKind, SCOPES, grantsFor, has, roleLabel, roleOf, roleShort, scopeLabel,
 } from '../roles';
 import { useSession } from '../session';
 
 // ---------------- catalog ----------------
+
+/** How an operator counts the item: boxes and packs, or pieces only. */
+const packaging = (i: Item) => i.units.filter(u => u.unit !== 'шт.').map(u => `${u.unit} = ${formatCount(u.piecesPerUnit)} шт.`).join(', ') || 'в штуках';
 
 export function CatalogPage() {
   const { me } = useSession();
@@ -68,29 +71,37 @@ export function CatalogPage() {
         </Empty>
       ))}
       {shown.length > 0 && (
-        <div className="table-wrap card">
-          <table className="table table-click table-cards">
-            <thead><tr><th>Позиция</th><th>Артикул</th>{kind === 'finished'
-              ? <><th>Упаковка</th><th className="num">Масса 1 шт.</th></>
-              : <th className="num">Мин. запас</th>}<th>Статус</th></tr></thead>
-            <tbody>
-              {shown.map(i => (
-                <tr key={i.id} tabIndex={manager ? 0 : -1} onClick={() => manager && setEditing(i)}
-                  onKeyDown={e => { if (manager && e.key === 'Enter') setEditing(i); }}>
-                  <td><span className="person"><ItemThumb item={i} />{itemLabel(i)}</span></td>
-                  <td>{i.sku ?? '—'}</td>
-                  {kind === 'finished' ? (
-                    <>
-                      <td>{i.units.filter(u => u.unit !== 'шт.').map(u => `${u.unit} = ${formatCount(u.piecesPerUnit)} шт.`).join(', ') || 'шт.'}</td>
-                      <td className="num">{i.mgPerPiece ? formatMgAsKg(i.mgPerPiece) : <span className="muted">неизв.</span>}</td>
-                    </>
-                  ) : <td className="num">{i.minStockG !== null ? formatGramsAsKg(i.minStockG) : <span className="muted">нет</span>}</td>}
-                  <td>{i.status === 'active' ? 'Активна' : 'В архиве'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="item-grid">
+          {shown.map(i => {
+            const body = (
+              <>
+                <ItemThumb item={i} fill />
+                <span className="item-card-name">{itemLabel(i)}</span>
+                <span className="item-card-meta">
+                  {kind === 'finished'
+                    ? <>{i.mgPerPiece ? `1 шт. = ${formatMgAsKg(i.mgPerPiece)}` : 'масса неизвестна'} · {packaging(i)}</>
+                    : <>мин. запас {i.minStockG !== null ? formatGramsAsKg(i.minStockG) : 'не задан'}</>}
+                </span>
+                {(i.sku || i.status === 'archived') && (
+                  <span className="item-card-tags">
+                    {i.sku && <span className="muted small">арт. {i.sku}</span>}
+                    {i.status === 'archived' && <span className="badge">В архиве</span>}
+                  </span>
+                )}
+              </>
+            );
+            return (
+              <li key={i.id}>
+                {manager ? (
+                  <button type="button" className={`item-card${i.status === 'archived' ? ' item-card-archived' : ''}`} onClick={() => setEditing(i)} title="Изменить">
+                    {body}
+                    <span className="item-edit"><Icon name="pen" /><span className="sr-only">Изменить</span></span>
+                  </button>
+                ) : <div className={`item-card${i.status === 'archived' ? ' item-card-archived' : ''}`}>{body}</div>}
+              </li>
+            );
+          })}
+        </ul>
       )}
       {editing && (
         <ItemDialog item={editing === 'new' ? null : editing} kind={kind} canChooseKind={manager} canArchive={manager}
@@ -396,9 +407,18 @@ export function SettingsPage() {
           <p><strong>Начальный остаток денег</strong> — сколько денег было на начало выбранного дня. От него считается остаток по ежедневным отчётам финансов.</p>
           <p>Новое значение действует с указанной даты, прошлые дни считаются по прежнему.</p>
           <p><strong>План выпуска</strong> задаётся на «Обзоре», в карточке «План выпуска» рядом с выпуском.</p>
+          <p><strong>Профиль</strong> — ваше фото, пароль и оформление.</p>
         </Help></div>
-        <p className="muted">Начальный остаток денег. План выпуска — на «Обзоре».</p>
+        <p className="muted">Профиль и начальный остаток денег. План выпуска — на «Обзоре».</p>
       </div></header>
+      <section className="card settings-profile">
+        <Avatar id={me.id} name={me.name} avatar={me.avatar} size={56} />
+        <div className="settings-profile-who">
+          <h3>{me.name}</h3>
+          <p className="muted small">{roleShort(me.grants)} · логин <span className="mono">{me.login}</span></p>
+        </div>
+        <a className="btn" href="#/profile"><Icon name="pen" />Изменить профиль</a>
+      </section>
       {error && <Banner tone="error">{error}</Banner>}
       {ok && <Banner tone="ok">{ok}</Banner>}
       {mayOpening && (
