@@ -2,64 +2,106 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { DEPTS, LIVE_DEPTS, can, canReadReports, deptsWith, isAdmin, isCompanyReviewer } from '../shared/depts';
 import type { Me, Pulse } from '../shared/types';
 import { ApiError, api, errorText } from './api';
+import { Avatar } from './components/Avatar';
+import { Icon, type IconName } from './components/Icon';
 import { Banner } from './components/ui';
 import { CatalogPage, SettingsPage, UsersPage } from './pages/AdminPages';
+import { ProfilePage } from './pages/ProfilePage';
 import { ReportPage } from './pages/ReportPage';
 import { RegistryPage, ReviewPage } from './pages/ReviewPage';
 import { TasksPage } from './pages/TasksPage';
 import { WelcomePage } from './pages/WelcomePage';
 import { type Route, navigate, useRoute, useWelcomeToken } from './router';
+import { roleShort } from './roles';
 import { SessionContext, type SessionValue } from './session';
 import { setTheme, useTheme } from './theme';
 
 const PULSE_MS = 20_000;
+const NARROW = '(max-width: 1100px)'; // below this the menu is a drawer behind ☰ (same as styles.css)
+
+function useNarrow() {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW).matches);
+  useEffect(() => {
+    const media = window.matchMedia(NARROW);
+    const on = () => setNarrow(media.matches);
+    media.addEventListener('change', on);
+    return () => media.removeEventListener('change', on);
+  }, []);
+  return narrow;
+}
 // Charts are heavy; load them only for people who open the dashboard.
 const OverviewPage = lazy(() => import('./pages/OverviewPage').then(m => ({ default: m.OverviewPage })));
 const AccountingPage = lazy(() => import('./pages/AccountingPage').then(m => ({ default: m.AccountingPage })));
 
-interface NavItem { route: Route; label: string }
+interface NavItem { route: Route; label: string; icon: IconName; group: 'work' | 'manage' }
 
 function navFor(me: Me): NavItem[] {
   const g = me.grants;
   const items: NavItem[] = [];
-  if (deptsWith(g, 'enter').some(d => LIVE_DEPTS.includes(d))) items.push({ route: 'report', label: 'Мой отчёт' });
-  if (can(g, 'view', 'production') || can(g, 'view', 'finance')) items.push({ route: 'overview', label: 'Обзор' });
-  if (deptsWith(g, 'review').length) items.push({ route: 'review', label: 'Проверка' });
-  if (DEPTS.some(d => canReadReports(g, d))) items.push({ route: 'tasks', label: 'Задания' });
-  if (DEPTS.some(d => canReadReports(g, d))) items.push({ route: 'registry', label: 'Реестр' });
-  if (can(g, 'enter', 'accounting') || can(g, 'view', 'accounting')) items.push({ route: 'accounting', label: 'Бухгалтерия' });
-  items.push({ route: 'catalog', label: 'Номенклатура' });
-  if (isAdmin(g) || isCompanyReviewer(g)) items.push({ route: 'users', label: 'Сотрудники' });
-  if (isAdmin(g) || isCompanyReviewer(g) || can(g, 'review', 'finance')) items.push({ route: 'settings', label: 'Настройки' });
+  const work = (route: Route, label: string, icon: IconName) => items.push({ route, label, icon, group: 'work' });
+  const manage = (route: Route, label: string, icon: IconName) => items.push({ route, label, icon, group: 'manage' });
+  if (deptsWith(g, 'enter').some(d => LIVE_DEPTS.includes(d))) work('report', 'Мой отчёт', 'pen');
+  if (can(g, 'view', 'production') || can(g, 'view', 'finance')) work('overview', 'Обзор', 'grid');
+  if (deptsWith(g, 'review').length) work('review', 'Проверка', 'check');
+  if (DEPTS.some(d => canReadReports(g, d))) work('tasks', 'Задания', 'calendar');
+  if (DEPTS.some(d => canReadReports(g, d))) work('registry', 'Реестр', 'file');
+  if (can(g, 'enter', 'accounting') || can(g, 'view', 'accounting')) work('accounting', 'Бухгалтерия', 'wallet');
+  manage('catalog', 'Номенклатура', 'box');
+  if (isAdmin(g) || isCompanyReviewer(g)) manage('users', 'Сотрудники', 'users');
+  if (isAdmin(g) || isCompanyReviewer(g) || can(g, 'review', 'finance')) manage('settings', 'Настройки', 'settings');
   return items;
 }
 
 function Login({ onLogin }: { onLogin: (me: Me, today: string) => void }) {
+  const [mode, setMode] = useState<'login' | 'forgot' | 'asked'>('login');
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const switchTo = (m: typeof mode) => { setMode(m); setError(null); setBusy(false); };
   return (
     <main className="login">
       <form className="login-card" onSubmit={async e => {
         e.preventDefault();
         setBusy(true); setError(null);
         try {
+          if (mode === 'forgot') {
+            await api.post('/auth/forgot', { login });
+            switchTo('asked');
+            return;
+          }
           const r = await api.post<{ user: Me; today: string }>('/auth/login', { login, password });
           onLogin(r.user, r.today);
         } catch (err) { setError(errorText(err)); setBusy(false); }
       }}>
         <p className="wordmark wordmark-large">ARZU</p>
-        <p className="muted">Учёт производства «Та-мак»</p>
-        <label className="field"><span className="field-label">Логин</span>
-          <input value={login} onChange={e => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" required />
-        </label>
-        <label className="field"><span className="field-label">Пароль</span>
-          <input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required />
-        </label>
-        {error && <Banner tone="error">{error}</Banner>}
-        <button type="submit" className="btn btn-primary btn-wide" disabled={busy}>{busy ? 'Входим…' : 'Войти'}</button>
-        <p className="muted small">Нет пароля или забыли его? Попросите руководителя прислать ссылку для входа.</p>
+        <p className="muted">{mode === 'login' ? 'Учёт производства «Та-мак»' : 'Восстановление пароля'}</p>
+        {mode === 'asked' ? (
+          <>
+            <Banner tone="ok">Просьба отправлена. Руководитель увидит её в разделе «Сотрудники» и пришлёт вам ссылку — по ней вы зададите новый пароль.</Banner>
+            <button type="button" className="btn btn-wide" onClick={() => switchTo('login')}>Вернуться ко входу</button>
+          </>
+        ) : (
+          <>
+            <label className="field"><span className="field-label">Логин</span>
+              <input value={login} onChange={e => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" required />
+            </label>
+            {mode === 'login' ? (
+              <label className="field"><span className="field-label">Пароль</span>
+                <input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required />
+              </label>
+            ) : (
+              <p className="muted small login-note">Введите свой логин. Руководитель получит просьбу и пришлёт ссылку, по которой вы придумаете новый пароль.</p>
+            )}
+            {error && <Banner tone="error">{error}</Banner>}
+            <button type="submit" className="btn btn-primary btn-wide" disabled={busy}>
+              {mode === 'login' ? (busy ? 'Входим…' : 'Войти') : (busy ? 'Отправляем…' : 'Попросить новый пароль')}
+            </button>
+            <button type="button" className="btn btn-ghost btn-wide" onClick={() => switchTo(mode === 'login' ? 'forgot' : 'login')}>
+              {mode === 'login' ? 'Забыли пароль?' : 'Вспомнил — войти'}
+            </button>
+          </>
+        )}
       </form>
     </main>
   );
@@ -69,9 +111,10 @@ export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [today, setToday] = useState('');
   const [state, setState] = useState<'checking' | 'ready' | 'offline-unknown'>('checking');
-  const [pulse, setPulse] = useState<Pulse>({ queue: 0, changedAt: null });
+  const [pulse, setPulse] = useState<Pulse>({ queue: 0, changedAt: null, requests: 0 });
   const [dataVersion, setDataVersion] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const narrow = useNarrow();
   const lastChange = useRef<string | null>(null);
   const route = useRoute();
   const theme = useTheme();
@@ -120,13 +163,29 @@ export function App() {
   useEffect(() => {
     // Leave a one-time link alone even if someone is already signed in on this device.
     if (welcomeOpen) return;
-    if (me && nav.length && (!route || !nav.some(n => n.route === route))) navigate(nav[0].route);
+    if (me && nav.length && route !== 'profile' && (!route || !nav.some(n => n.route === route))) navigate(nav[0].route);
   }, [me, nav, route, welcomeOpen]);
   useEffect(() => { setMenuOpen(false); }, [route]);
+  // The phone menu is a drawer: Esc closes it, the page behind does not scroll.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuOpen(false); };
+    document.addEventListener('keydown', onKey);
+    document.body.classList.add('menu-open');
+    return () => { document.removeEventListener('keydown', onKey); document.body.classList.remove('menu-open'); };
+  }, [menuOpen]);
 
   const session: SessionValue | null = useMemo(
-    () => (me ? { me, today, dataVersion, queue: pulse.queue, refreshPulse: () => void refreshPulse() } : null),
-    [me, today, dataVersion, pulse.queue, refreshPulse],
+    () => (me ? {
+      me, today, dataVersion, queue: pulse.queue, requests: pulse.requests, refreshPulse: () => void refreshPulse(),
+      updateMe: (patch: Partial<Me>) => setMe(m => {
+        if (!m) return m;
+        const next = { ...m, ...patch };
+        localStorage.setItem('arzu:last-me', JSON.stringify({ user: next, today }));
+        return next;
+      }),
+    } : null),
+    [me, today, dataVersion, pulse.queue, pulse.requests, refreshPulse],
   );
 
   const signedIn = (user: Me, t: string) => { setMe(user); setToday(t); localStorage.setItem('arzu:last-me', JSON.stringify({ user, today: t })); };
@@ -138,48 +197,78 @@ export function App() {
   if (state === 'offline-unknown') return <main className="login"><Banner tone="warn">Нет связи с сервером. Подключитесь к интернету для первого входа.</Banner></main>;
   if (!me || !session) return <Login onLogin={signedIn} />;
 
-  const current = route && nav.some(n => n.route === route) ? route : nav[0]?.route;
+  const current: Route | undefined = route === 'profile' ? 'profile' : route && nav.some(n => n.route === route) ? route : nav[0]?.route;
+  const role = roleShort(me.grants);
+  const title = current === 'profile' ? 'Профиль' : nav.find(n => n.route === current)?.label ?? '';
+  const logout = async () => {
+    try { await api.post('/auth/logout'); } catch { /* ignore */ }
+    localStorage.removeItem('arzu:last-me');
+    setMe(null);
+  };
+  const badge = (r: Route) => (r === 'review' ? pulse.queue : r === 'users' ? pulse.requests : 0);
+  const link = (n: NavItem) => (
+    <a key={n.route} href={`#/${n.route}`} className={`nav-link${n.route === current ? ' active' : ''}`} aria-current={n.route === current ? 'page' : undefined}>
+      <Icon name={n.icon} />{n.label}
+      {badge(n.route) > 0 && <span className="count" aria-label={n.route === 'review' ? `${badge(n.route)} на проверке` : `${badge(n.route)} просят новый пароль`}>{badge(n.route)}</span>}
+    </a>
+  );
+  const manageItems = nav.filter(n => n.group === 'manage');
+  const themeButton = (
+    <button type="button" className="icon-button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+      aria-label={theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'} title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}>
+      <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
+    </button>
+  );
 
   return (
     <SessionContext.Provider value={session}>
-      <div className="shell">
-        <header className="topbar">
-          <button type="button" className="menu-toggle" aria-expanded={menuOpen} aria-controls="main-nav" onClick={() => setMenuOpen(o => !o)}>
-            <span aria-hidden="true">☰</span><span className="sr-only">Меню</span>
-          </button>
-          <span className="wordmark">ARZU</span>
-          <nav id="main-nav" className={`nav${menuOpen ? ' nav-open' : ''}`} aria-label="Разделы">
-            {nav.map(n => (
-              <a key={n.route} href={`#/${n.route}`} className={n.route === current ? 'active' : ''} aria-current={n.route === current ? 'page' : undefined}>
-                {n.label}
-                {n.route === 'review' && pulse.queue > 0 && <span className="count" aria-label={`${pulse.queue} на проверке`}>{pulse.queue}</span>}
-              </a>
-            ))}
-          </nav>
-          <div className="user">
-            <button type="button" className="theme-toggle" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              aria-label={theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'} title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}>
-              <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
-            </button>
-            <span className="user-name">{me.name}</span>
-            <button type="button" className="btn btn-ghost btn-small" onClick={async () => {
-              try { await api.post('/auth/logout'); } catch { /* ignore */ }
-              localStorage.removeItem('arzu:last-me');
-              setMe(null);
-            }}>Выйти</button>
+      <div className={`layout${menuOpen ? ' layout-menu-open' : ''}`}>
+        <div className="menu-backdrop" onClick={() => setMenuOpen(false)} aria-hidden="true" />
+        <aside className="sidebar" id="sidebar" aria-label="Меню" inert={narrow && !menuOpen}>
+          <div className="sidebar-head">
+            <div className="sidebar-brand"><span className="wordmark">ARZU</span><small>учёт производства</small></div>
+            <button type="button" className="icon-button sidebar-close" onClick={() => setMenuOpen(false)} aria-label="Закрыть меню"><Icon name="close" /></button>
           </div>
-        </header>
-        <main className="content">
-          {current === 'report' && <ReportPage />}
-          {current === 'overview' && <Suspense fallback={<p className="muted">Загружаем графики…</p>}><OverviewPage /></Suspense>}
-          {current === 'review' && <ReviewPage />}
-          {current === 'tasks' && <TasksPage />}
-          {current === 'registry' && <RegistryPage />}
-          {current === 'accounting' && <Suspense fallback={<p className="muted">Загружаем бухгалтерию…</p>}><AccountingPage /></Suspense>}
-          {current === 'catalog' && <CatalogPage />}
-          {current === 'users' && <UsersPage />}
-          {current === 'settings' && <SettingsPage />}
-        </main>
+          <div className="workspace"><span className="company" aria-hidden="true">ТМ</span><div><strong>Та-мак</strong><small>Производственная компания</small></div></div>
+          <nav aria-label="Разделы" className="sidebar-nav">
+            <p className="nav-label">Рабочее пространство</p>
+            {nav.filter(n => n.group === 'work').map(link)}
+            {manageItems.length > 0 && <p className="nav-label nav-label-gap">Управление</p>}
+            {manageItems.map(link)}
+          </nav>
+          <div className="sidebar-bottom">
+            <a href="#/profile" className={`profile-card${current === 'profile' ? ' active' : ''}`} title="Профиль">
+              <Avatar id={me.id} name={me.name} avatar={me.avatar} size={34} />
+              <span><strong>{me.name}</strong><small>{role}</small></span>
+            </a>
+            <button type="button" className="icon-button sidebar-logout" onClick={() => void logout()} aria-label="Выйти" title="Выйти"><Icon name="logout" /></button>
+          </div>
+        </aside>
+        <div className="main">
+          <header className="topbar">
+            <button type="button" className="icon-button menu-toggle" aria-expanded={menuOpen} aria-controls="sidebar" onClick={() => setMenuOpen(o => !o)}>
+              <Icon name="menu" /><span className="sr-only">Меню</span>
+            </button>
+            <span className="wordmark topbar-wordmark">ARZU</span>
+            <div className="breadcrumb">{role}<span aria-hidden="true">/</span><strong>{title}</strong></div>
+            <div className="top-actions">
+              {themeButton}
+              <a href="#/profile" className="top-avatar" aria-label="Профиль" title="Профиль"><Avatar id={me.id} name={me.name} avatar={me.avatar} size={32} /></a>
+            </div>
+          </header>
+          <main className="content">
+            {current === 'profile' && <ProfilePage onLogout={() => void logout()} />}
+            {current === 'report' && <ReportPage />}
+            {current === 'overview' && <Suspense fallback={<p className="muted">Загружаем графики…</p>}><OverviewPage /></Suspense>}
+            {current === 'review' && <ReviewPage />}
+            {current === 'tasks' && <TasksPage />}
+            {current === 'registry' && <RegistryPage />}
+            {current === 'accounting' && <Suspense fallback={<p className="muted">Загружаем бухгалтерию…</p>}><AccountingPage /></Suspense>}
+            {current === 'catalog' && <CatalogPage />}
+            {current === 'users' && <UsersPage />}
+            {current === 'settings' && <SettingsPage />}
+          </main>
+        </div>
       </div>
     </SessionContext.Provider>
   );

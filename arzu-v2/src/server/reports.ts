@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { DEPT_LABEL, can, canReadReports, deptsWith, type Dept, DEPTS } from '../shared/depts';
+import { DEPT_LABEL, can, canReadReports, deptsWith, type Dept, DEPTS, isAdmin, isCompanyReviewer } from '../shared/depts';
 import { MIN_DATE, isIsoDate } from '../shared/dates';
 import { NumberError, formatCount, formatGramsAsKg, formatMgAsKg, formatTiyn, piecesFor, weightMgFor } from '../shared/numbers';
 import {
@@ -12,6 +12,7 @@ import type {
 } from '../shared/types';
 import { getArticles } from './accounting';
 import { getItems } from './catalog';
+import { openRequests } from './profile';
 import {
   type SessionUser, badRequest, conflict, eventStatement, forbidden, guard, isGuardFailure, isUniqueFailure, newId, notFound,
   nowIso,
@@ -680,5 +681,6 @@ export async function pulse(db: D1Database, user: SessionUser) {
     ? await db.prepare(`SELECT MAX(updated_at) AS at FROM reports WHERE dept IN (${readable.map(() => '?').join(', ')})`)
       .bind(...readable).first<{ at: string | null }>()
     : { at: null };
-  return { queue: queue?.n ?? 0, changedAt: changed?.at ?? null };
+  const requests = isAdmin(user.grants) || isCompanyReviewer(user.grants) ? await openRequests(db, user) : 0;
+  return { queue: queue?.n ?? 0, changedAt: changed?.at ?? null, requests };
 }

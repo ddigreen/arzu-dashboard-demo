@@ -14,6 +14,8 @@ export interface Me {
   id: string;
   login: string;
   name: string;
+  /** Version of the profile photo (shown from /api/avatars/<id>?v=…), null when there is none. */
+  avatar: string | null;
   grants: Grant[];
 }
 
@@ -350,6 +352,9 @@ export interface UserRecord {
   version: number;
   /** False for people moved from v17 without a password: the administrator sets one. */
   hasPassword: boolean;
+  avatar: string | null;
+  /** "Забыли пароль?": when the person asked for a new link, null if they did not. */
+  resetRequestedAt: string | null;
   grants: Grant[];
 }
 
@@ -364,6 +369,8 @@ export interface AccessLink {
 export interface Pulse {
   queue: number;
   changedAt: string | null;
+  /** "Забыли пароль?" requests waiting for the director or the administrator. */
+  requests: number;
 }
 
 // ---------------- tasks ----------------

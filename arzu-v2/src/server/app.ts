@@ -5,7 +5,7 @@ import {
   articleBodySchema, articleUpdateSchema, classifySchema, correctionBodySchema, counterpartyBodySchema, counterpartyUpdateSchema,
   draftBodySchema, firstIssue, itemBodySchema, itemUpdateSchema, openingBodySchema, planBodySchema, returnBodySchema,
   taskBodySchema, taskStatusSchema, taskUpdateSchema, userCreateSchema, userUpdateSchema, versionBodySchema,
-  accessPasswordSchema, accessTokenSchema,
+  accessPasswordSchema, accessTokenSchema, forgotSchema, profilePasswordSchema,
 } from '../shared/schemas';
 import {
   cashflow, classifyOperation, createArticle, createCounterparty, customerDebts, exportCsv, listArticles, listCounterparties, pnl,
@@ -20,6 +20,7 @@ import { listSettings, metrics, setOpening, setPlan, stockBefore } from './metri
 import {
   discardCorrection, getDay, history, listReports, loadReport, pulse, review, reviewQueue, saveDraft, startCorrection, submit,
 } from './reports';
+import { changeOwnPassword, deleteAvatar, endOtherSessions, loadAvatar, requestPasswordReset, saveAvatar } from './profile';
 import { sameOrigin } from './security';
 import { accessLinkInfo, createAccessLink, createUser, listUsers, mayManageUsers, setPasswordByLink, updateUser } from './users';
 
@@ -45,7 +46,8 @@ app.notFound(c => c.json({ error: 'Адрес API не найден.' }, 404));
 app.use('*', async (c, next) => {
   if (c.req.method !== 'GET' && !sameOrigin(c.req.raw)) throw forbidden('Запрос отклонён: другой источник.');
   await next();
-  c.header('Cache-Control', 'no-store');
+  // Profile photos set their own long cache (their URL changes with every new photo).
+  if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store');
   c.header('X-Content-Type-Options', 'nosniff');
 });
 
@@ -66,6 +68,12 @@ app.post('/auth/logout', async c => {
   return c.json({ ok: true });
 });
 
+// "Забыли пароль?" (no session): the answer is the same whether the login exists or not.
+app.post('/auth/forgot', async c => {
+  await requestPasswordReset(c.env.DB, (await body(c, forgotSchema)).login);
+  return c.json({ ok: true });
+});
+
 // One-time links (no session yet). The token travels in the body, never in a URL the server logs.
 app.post('/access/info', async c => c.json(await accessLinkInfo(c.env.DB, (await body(c, accessTokenSchema)).token)));
 app.post('/access/password', async c => {
@@ -83,6 +91,23 @@ app.use('*', async (c, next) => {
 });
 
 app.get('/me', c => c.json({ user: c.get('user'), today: today(c) }));
+
+// ---- own profile ----
+app.put('/profile/avatar', async c => c.json(await saveAvatar(c.env.DB, c.get('user'), await c.req.arrayBuffer())));
+app.delete('/profile/avatar', async c => {
+  await deleteAvatar(c.env.DB, c.get('user'));
+  return c.json({ avatar: null });
+});
+app.post('/profile/password', async c => {
+  c.header('Set-Cookie', await changeOwnPassword(c.env, c.req.raw, c.get('user'), await body(c, profilePasswordSchema)));
+  return c.json({ ok: true });
+});
+app.post('/profile/sessions/end-others', async c => c.json(await endOtherSessions(c.env.DB, c.req.raw, c.get('user'))));
+// Colleagues' photos (in «Сотрудники», the menu): any signed-in person; ?v= changes with each new photo.
+app.get('/avatars/:id', async c => {
+  const { mime, bytes } = await loadAvatar(c.env.DB, c.req.param('id'));
+  return new Response(bytes.slice().buffer, { headers: { 'Content-Type': mime, 'Cache-Control': 'private, max-age=31536000, immutable' } });
+});
 app.get('/pulse', async c => c.json(await pulse(c.env.DB, c.get('user'))));
 
 // ---- catalog ----

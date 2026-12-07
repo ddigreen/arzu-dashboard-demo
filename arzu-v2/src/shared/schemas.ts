@@ -131,6 +131,11 @@ export const userCreateSchema = z.object({
 });
 const accessToken = z.string().regex(/^[a-f0-9]{64}$/, 'Ссылка повреждена. Откройте её целиком из сообщения.');
 export const accessTokenSchema = z.object({ token: accessToken });
+export const forgotSchema = z.object({ login: z.string().trim().min(1, 'Введите логин').max(64) });
+export const profilePasswordSchema = z.object({
+  current: z.string().min(1, 'Введите текущий пароль').max(200),
+  password: z.string().min(9, 'Новый пароль не короче 9 символов').max(200),
+});
 export const accessPasswordSchema = z.object({
   token: accessToken,
   password: z.string().min(9, 'Пароль не короче 9 символов').max(200),

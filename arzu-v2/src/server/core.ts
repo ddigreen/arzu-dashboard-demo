@@ -13,6 +13,8 @@ export interface SessionUser {
   id: string;
   login: string;
   name: string;
+  /** Version of the profile photo (its upload time), null when there is none. */
+  avatar: string | null;
   grants: Grant[];
 }
 

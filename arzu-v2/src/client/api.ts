@@ -9,11 +9,12 @@ export class ApiError extends Error {
 async function request<T>(method: string, path: string, data?: unknown): Promise<T> {
   let response: Response;
   try {
+    const file = data instanceof Blob;
     response = await fetch('/api' + path, {
       method,
       credentials: 'same-origin',
-      headers: data === undefined ? undefined : { 'content-type': 'application/json' },
-      body: data === undefined ? undefined : JSON.stringify(data),
+      headers: data === undefined ? undefined : { 'content-type': file ? data.type || 'application/octet-stream' : 'application/json' },
+      body: data === undefined ? undefined : file ? data : JSON.stringify(data),
     });
   } catch {
     throw new ApiError(0, 'Нет связи с сервером.', null);
@@ -31,6 +32,9 @@ export const api = {
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, data: unknown = {}) => request<T>('POST', path, data),
   put: <T>(path: string, data: unknown) => request<T>('PUT', path, data),
+  del: <T>(path: string) => request<T>('DELETE', path),
+  /** A file (photo) as the raw body. */
+  upload: <T>(path: string, file: Blob) => request<T>('PUT', path, file),
 };
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Что-то пошло не так.');

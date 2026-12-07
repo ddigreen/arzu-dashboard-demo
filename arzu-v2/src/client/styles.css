@@ -37,8 +37,11 @@
   --neutral-50: #eef1f6;
   --neutral-line: #d5dbe5;
   --neutral-400: #9aa3b2;
-  --bar: rgba(255, 255, 255, 0.96);
+  --bar: rgba(244, 246, 249, 0.94);
   --topbar: var(--graphite);
+  --nav: #1b2530;
+  --nav-active: #2459e0;
+  --nav-edge: transparent;
   color-scheme: light;
 }
 
@@ -78,6 +81,9 @@
   --neutral-400: #6f7887;
   --bar: rgba(26, 30, 36, 0.96);
   --topbar: #0d1014;
+  --nav: #0b0f14;
+  --nav-active: #3b6cf0;
+  --nav-edge: #1f262f;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.25);
   color-scheme: dark;
 }
@@ -109,28 +115,67 @@ p { margin: 0; }
 .wordmark-large { font-size: 2.4rem; color: var(--ink); }
 .splash { min-height: 100vh; display: grid; place-items: center; }
 
-.topbar {
-  position: sticky; top: 0; z-index: 20;
-  display: flex; align-items: center; gap: 1rem;
-  padding: 0.6rem 1.25rem; padding-top: max(0.6rem, env(safe-area-inset-top));
-  background: var(--topbar); color: #fff;
-}
-.menu-toggle { display: none; background: none; border: 0; color: #fff; font-size: 1.4rem; padding: 0.25rem 0.5rem; cursor: pointer; }
-.nav { display: flex; gap: 0.25rem; flex: 1; }
-.nav a {
-  color: #c9cfd9; text-decoration: none; padding: 0.45rem 0.75rem; border-radius: 8px; font-weight: 500;
-  display: inline-flex; align-items: center; gap: 0.4rem;
-}
-.nav a:hover { color: #fff; background: rgba(255, 255, 255, 0.07); }
-.nav a.active { color: #fff; background: rgba(47, 95, 224, 0.9); }
 .count {
   display: inline-grid; place-items: center; min-width: 1.35rem; height: 1.35rem; padding: 0 0.35rem;
   border-radius: 999px; background: var(--red); color: #fff; font-size: 0.75rem; font-weight: 700;
 }
-.user { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
-.user-name { color: #c9cfd9; font-size: 0.9rem; }
-.user .btn-ghost { color: #c9cfd9; }
-.content { padding: 1.5rem 1.25rem 7rem; }
+
+/* Left menu as in v17: a dark panel with icons; on narrower screens it slides in from ☰. */
+.sidebar {
+  position: fixed; inset: 0 auto 0 0; z-index: 40; width: 236px;
+  display: flex; flex-direction: column;
+  padding: 1.5rem 0.9rem 1rem; padding-top: max(1.5rem, env(safe-area-inset-top)); padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  background: var(--nav); color: #fff; overflow-y: auto; border-right: 1px solid var(--nav-edge);
+}
+.sidebar-head { display: flex; align-items: flex-start; justify-content: space-between; padding: 0 0.6rem; margin-bottom: 1.6rem; }
+.sidebar-brand .wordmark { font-size: 1.65rem; line-height: 1; }
+.sidebar-brand small { display: block; color: #8795a6; font-size: 0.6rem; letter-spacing: 0.16em; text-transform: uppercase; font-weight: 700; margin-top: 0.45rem; }
+.workspace { display: flex; align-items: center; gap: 0.7rem; padding: 0.7rem; background: #232d3a; border: 1px solid #323e4d; border-radius: 9px; margin-bottom: 1.5rem; }
+.workspace .company { width: 2rem; height: 2rem; display: grid; place-items: center; border-radius: 7px; background: #33404f; color: #d4b473; font-weight: 800; font-size: 0.8rem; flex: none; }
+.workspace strong { display: block; font-size: 0.85rem; }
+.workspace small { display: block; color: #8d9bac; font-size: 0.72rem; }
+.sidebar-nav { display: flex; flex-direction: column; }
+.nav-label { font-size: 0.62rem; letter-spacing: 0.13em; text-transform: uppercase; color: #6e8093; padding: 0 0.85rem; margin: 0 0 0.5rem; font-weight: 700; }
+.nav-label-gap { margin-top: 1.4rem; }
+.nav-link {
+  display: flex; align-items: center; gap: 0.75rem; padding: 0.68rem 0.85rem; margin-bottom: 2px; border-radius: 8px;
+  color: #a7b3c1; text-decoration: none; font-size: 0.9rem; font-weight: 600;
+}
+.nav-link .icon { width: 18px; height: 18px; flex: none; }
+.nav-link:hover { background: #243343; color: #fff; }
+.nav-link.active { background: var(--nav-active); color: #fff; }
+.nav-link .count { margin-left: auto; height: auto; border-radius: 5px; padding: 0.1rem 0.4rem; font-size: 0.72rem; }
+.sidebar-bottom { margin-top: auto; padding-top: 0.9rem; border-top: 1px solid #2d3b49; display: flex; align-items: center; gap: 0.3rem; }
+.profile-card { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem; border-radius: 8px; color: #fff; text-decoration: none; }
+.profile-card:hover, .profile-card.active { background: #243343; }
+.profile-card > span { display: grid; min-width: 0; }
+.profile-card strong { font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.profile-card small { color: #8d9bac; font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icon-button { display: inline-grid; place-items: center; width: 2.4rem; height: 2.4rem; flex: none; border-radius: 8px; border: 1px solid transparent; background: none; color: inherit; cursor: pointer; padding: 0; }
+.icon-button .icon { width: 20px; height: 20px; }
+.sidebar .icon-button { color: #a7b3c1; }
+.sidebar .icon-button:hover { color: #fff; background: #243343; }
+.sidebar-head .sidebar-close { display: none; }
+.avatar { display: inline-grid; place-items: center; border-radius: 50%; background: #344253; color: #e6d3a8; font-weight: 700; flex: none; object-fit: cover; letter-spacing: 0.02em; }
+
+.main { margin-left: 236px; min-height: 100vh; min-width: 0; display: flex; flex-direction: column; }
+.topbar {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: 0.75rem;
+  padding: 0.55rem 1.5rem; padding-top: max(0.55rem, env(safe-area-inset-top));
+  background: var(--bar); border-bottom: 1px solid var(--line); backdrop-filter: blur(8px);
+}
+.menu-toggle { display: none; color: var(--ink); }
+.topbar-wordmark { display: none; color: var(--ink); font-size: 1.15rem; }
+.breadcrumb { display: flex; align-items: center; gap: 0.45rem; min-width: 0; font-size: 0.85rem; color: var(--muted); white-space: nowrap; }
+.breadcrumb strong { color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.top-actions { margin-left: auto; display: flex; align-items: center; gap: 0.6rem; }
+.top-actions .icon-button { border-color: var(--line); background: var(--card); color: var(--ink-2); }
+.top-actions .icon-button:hover { color: var(--blue); border-color: var(--control-border-hover); }
+.top-avatar { display: inline-flex; border-radius: 50%; }
+.menu-backdrop { display: none; }
+.content { padding: 1.5rem 1.5rem 7rem; }
+body.menu-open { overflow: hidden; }
 
 .page { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .page-narrow { max-width: 760px; }
@@ -349,23 +394,22 @@ input[type='checkbox'] { width: 1.2rem; height: 1.2rem; min-height: 0; accent-co
 .login-card .field { text-align: left; }
 
 /* ---------- phones ---------- */
-/* The director has eight sections: on medium screens the menu gets tighter and the name hides;
-   narrower ones fold the menu under ☰. */
-@media (max-width: 1320px) {
-  .nav a { padding: 0.45rem 0.55rem; }
-  .user-name { display: none; }
-}
-@media (max-width: 1120px) {
-  .topbar { flex-wrap: wrap; gap: 0.5rem; }
-  .menu-toggle { display: block; }
-  .nav { display: none; order: 10; flex-basis: 100%; flex-direction: column; padding: 0.25rem 0 0.5rem; }
-  .nav.nav-open { display: flex; }
-  .nav a { padding: 0.75rem; }
+/* Narrower than a laptop: the menu becomes a drawer behind ☰ (keep in sync with NARROW in App.tsx). */
+@media (max-width: 1100px) {
+  .main { margin-left: 0; }
+  .sidebar { width: min(300px, 86vw); transform: translateX(-100%); transition: transform 0.22s ease, box-shadow 0.22s ease; }
+  .layout-menu-open .sidebar { transform: none; box-shadow: 0 0 40px rgba(0, 0, 0, 0.35); }
+  .menu-backdrop { display: block; position: fixed; inset: 0; z-index: 35; background: rgba(10, 14, 20, 0.5); opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+  .layout-menu-open .menu-backdrop { opacity: 1; pointer-events: auto; }
+  .sidebar-head .sidebar-close { display: inline-grid; margin: -0.4rem -0.4rem 0 0; }
+  .menu-toggle { display: inline-grid; margin-left: -0.4rem; }
+  .topbar-wordmark { display: inline-block; }
+  .topbar { padding-left: 1rem; padding-right: 1rem; }
 }
 @media (max-width: 760px) {
   .content { padding: 1rem 0.75rem 7rem; }
   .topbar { padding-left: 0.75rem; padding-right: 0.75rem; }
-  .user-name { display: none; }
+  .breadcrumb { display: none; }
   .row-2, .row-3 { grid-template-columns: 1fr; }
   .line-body { grid-template-columns: 1fr 1fr; }
   /* Money: amount and purpose each get a full row on phones. */
@@ -422,5 +466,17 @@ input[type='checkbox'] { width: 1.2rem; height: 1.2rem; min-height: 0; accent-co
   background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
 }
 .help-panel .btn { justify-self: start; }
-.theme-toggle { background: none; border: 0; color: #c9cfd9; font-size: 1.1rem; cursor: pointer; padding: 0.35rem 0.5rem; border-radius: 8px; line-height: 1; }
-.theme-toggle:hover { color: #fff; background: rgba(255, 255, 255, 0.07); }
+/* ---- people, profile ---- */
+.person { display: inline-flex; align-items: center; gap: 0.6rem; }
+.link-button { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--blue); cursor: pointer; text-decoration: underline; }
+.profile-head { display: flex; gap: 1.25rem; align-items: center; flex-wrap: wrap; }
+.profile-who { display: grid; gap: 0.45rem; min-width: 0; flex: 1 1 240px; }
+.profile-who h2 { font-size: 1.25rem; }
+label.btn { cursor: pointer; }
+.btn-disabled { opacity: 0.55; pointer-events: none; }
+.btn .icon { width: 18px; height: 18px; }
+.login-note { text-align: left; }
+@media (prefers-reduced-motion: reduce) { .sidebar, .menu-backdrop { transition: none; } }
+
+/* The fixed bottom bar of the daily form sits beside the menu on wide screens. */
+@media (min-width: 1101px) { .action-bar { left: 236px; } }

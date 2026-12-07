@@ -45,7 +45,9 @@ async function assertMayManage(db: D1Database, actor: SessionUser, targetId: str
 
 export async function listUsers(db: D1Database): Promise<UserRecord[]> {
   const [users, grants] = await db.batch([
-    db.prepare(`SELECT id, login, name, status, version, password_scheme <> 'none' AS hasPassword FROM users ORDER BY name`),
+    db.prepare(`SELECT u.id, u.login, u.name, u.status, u.version, u.password_scheme <> 'none' AS hasPassword,
+        a.updated_at AS avatar, r.requested_at AS resetRequestedAt
+      FROM users u LEFT JOIN avatars a ON a.user_id = u.id LEFT JOIN password_requests r ON r.user_id = u.id ORDER BY u.name`),
     db.prepare('SELECT user_id, permission, dept FROM grants'),
   ]);
   const byUser = new Map<string, Grant[]>();
@@ -103,7 +105,7 @@ export async function updateUser(env: Env, actor: SessionUser, id: string, input
   if (input.password !== null) {
     const { hash, salt, iterations } = await hashPassword(input.password, env.AUTH_PEPPER);
     statements.push(db.prepare(`UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ?, password_scheme = 'v2' WHERE id = ?`)
-      .bind(hash, salt, iterations, id));
+      .bind(hash, salt, iterations, id), db.prepare('DELETE FROM password_requests WHERE user_id = ?').bind(id));
   }
   statements.push(
     db.prepare('DELETE FROM grants WHERE user_id = ?').bind(id),
@@ -147,6 +149,8 @@ export async function createAccessLink(db: D1Database, actor: SessionUser, userI
   const expiresAt = Date.now() + LINK_TTL_MS;
   await db.batch([
     db.prepare('DELETE FROM access_links WHERE user_id = ?').bind(userId),
+    // The link answers a "Забыли пароль?" request, if there was one.
+    db.prepare('DELETE FROM password_requests WHERE user_id = ?').bind(userId),
     db.prepare('INSERT INTO access_links (token_hash, user_id, expires_at, created_by, created_at) VALUES (?, ?, ?, ?, ?)')
       .bind(await sha256Hex(token), userId, expiresAt, actor.id, nowIso()),
     eventStatement(db, actor, 'user', userId, 'Ссылка для входа создана', `${target.name}; действует 7 дней, один раз`),
@@ -181,7 +185,7 @@ export async function setPasswordByLink(env: Env, requestUrl: string, input: z.i
   const { hash, salt, iterations } = await hashPassword(input.password, env.AUTH_PEPPER);
   const sessionToken = randomHex(32);
   const now = Date.now();
-  const actor: SessionUser = { id: link.user_id, login: link.login, name: link.name, grants: [] };
+  const actor: SessionUser = { id: link.user_id, login: link.login, name: link.name, avatar: null, grants: [] };
   try {
     await db.batch([
       db.prepare('UPDATE access_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?')
@@ -192,6 +196,7 @@ export async function setPasswordByLink(env: Env, requestUrl: string, input: z.i
         .bind(hash, salt, iterations, nowIso(), link.user_id),
       guard(db, 'SELECT changes() = 1'),
       db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(link.user_id),
+      db.prepare('DELETE FROM password_requests WHERE user_id = ?').bind(link.user_id),
       db.prepare('INSERT INTO sessions (token_hash, user_id, auth_version, expires_at, created_at) SELECT ?, id, auth_version, ?, ? FROM users WHERE id = ?')
         .bind(await sha256Hex(sessionToken), now + SESSION_TTL_MS, now, link.user_id),
       eventStatement(db, actor, 'user', link.user_id, 'Пароль задан по ссылке', null),
@@ -200,8 +205,9 @@ export async function setPasswordByLink(env: Env, requestUrl: string, input: z.i
     if (isGuardFailure(error)) throw notFound(LINK_GONE);
     throw error;
   }
+  const avatar = await db.prepare('SELECT updated_at FROM avatars WHERE user_id = ?').bind(link.user_id).first<{ updated_at: string }>();
   return {
-    me: { ...actor, grants: await loadGrants(db, link.user_id) },
+    me: { ...actor, avatar: avatar?.updated_at ?? null, grants: await loadGrants(db, link.user_id) },
     cookie: sessionCookie(requestUrl, sessionToken, SESSION_TTL_MS / 1000),
   };
 }

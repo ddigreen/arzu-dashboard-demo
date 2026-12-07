@@ -1,0 +1,29 @@
+// Line icons, the same set as ARZU v17 (24×24, drawn with the current text colour).
+const PATHS = {
+  pen: 'M4 20h4L20 8l-4-4L4 16v4 M14 6l4 4',
+  grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  check: 'M12 2l9 4v6c0 6-9 10-9 10S3 18 3 12V6l9-4z M8 12l3 3 5-6',
+  calendar: 'M8 2v4 M16 2v4 M3 10h18 M3 4h18v17H3z',
+  file: 'M14 2H5v20h14V7l-5-5z M14 2v6h5 M8 12h8 M8 16h6',
+  wallet: 'M20 8V5H4a2 2 0 0 0 0 4h16v11H4a2 2 0 0 1-2-2V7 M16 12h6v5h-6z',
+  box: 'M3 7l9-4 9 4v10l-9 4-9-4V7 M3 7l9 4 9-4 M12 11v10 M8 5l9 4',
+  users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 4a4 4 0 0 1 0 8 M22 21v-2a4 4 0 0 0-3-3.87',
+  settings: 'M4 7h16 M4 17h16 M8 4v6 M16 14v6',
+  menu: 'M4 6h16 M4 12h16 M4 18h16',
+  close: 'M6 6l12 12 M6 18L18 6',
+  logout: 'M9 4H4v16h5 M10 12h11 M17 8l4 4-4 4',
+  moon: 'M20.8 13a9 9 0 1 1-9.8-9.8 7 7 0 0 0 9.8 9.8z',
+  sun: 'M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.5 1.5 M17.5 17.5L19 19 M5 19l1.5-1.5 M17.5 6.5L19 5 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
+  upload: 'M12 16V4 M7 9l5-5 5 5 M4 16v5h16v-5',
+  key: 'M15 7a4 4 0 1 1-3.9 4.9L3 20v-3h3v-3h3l2.1-2.1A4 4 0 0 1 15 7z M16 9h.01',
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export function Icon({ name, className = 'icon' }: { name: IconName; className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}

@@ -33,6 +33,16 @@ export class Client {
     const body = await response.json().catch(() => null);
     return { status: response.status, body: body as T };
   }
+  /** Raw body (a photo upload) instead of JSON. */
+  async send(method: string, path: string, data: BodyInit, contentType: string): Promise<Res> {
+    const headers: Record<string, string> = { 'content-type': contentType, origin: this.origin };
+    if (this.cookie) headers.cookie = this.cookie;
+    const response = await app.fetch(new Request('http://localhost/api' + path, { method, headers, body: data }), this.env);
+    return { status: response.status, body: response.headers.get('content-type')?.includes('json') ? await response.json() : new Uint8Array(await response.arrayBuffer()) };
+  }
+  async raw(path: string): Promise<Response> {
+    return app.fetch(new Request('http://localhost/api' + path, { headers: this.cookie ? { cookie: this.cookie } : {} }), this.env);
+  }
   get<T = any>(path: string) { return this.req<T>('GET', path); }
   post<T = any>(path: string, data: unknown = {}) { return this.req<T>('POST', path, data); }
   put<T = any>(path: string, data: unknown) { return this.req<T>('PUT', path, data); }

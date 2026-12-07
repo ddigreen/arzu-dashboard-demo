@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  DAILY_DEPTS, DEPT_LABEL, DEPTS, PERMISSION_LABEL, can, isAdmin, isCompanyReviewer, type Dept, type Grant, type Permission, type Scope,
+  DAILY_DEPTS, DEPT_LABEL, PERMISSION_LABEL, can, isAdmin, isCompanyReviewer, type Dept, type Grant, type Permission, type Scope,
 } from '../../shared/depts';
 import { formatDateLong } from '../../shared/dates';
 import { formatCount, formatGramsAsKg, formatMgAsKg, formatTiyn, parseMoneyToTiyn } from '../../shared/numbers';
 import type { AccessLink, CashOpening, Item, PlanEntry, UserRecord } from '../../shared/types';
 import { api, errorText } from '../api';
+import { Avatar } from '../components/Avatar';
 import { ItemDialog } from '../components/ItemDialog';
 import { itemLabel } from '../components/ProductionForm';
 import { Banner, Empty, Field, Help, Modal, NumberInput, Segmented } from '../components/ui';
+import {
+  ROLE_OPTIONS, type RoleKind, SCOPES, grantsFor, has, roleLabel, roleOf, scopeLabel,
+} from '../roles';
 import { useSession } from '../session';
 
 // ---------------- catalog ----------------
@@ -85,53 +89,6 @@ export function CatalogPage() {
 
 // ---------------- users ----------------
 
-const SCOPES: Scope[] = ['*', ...DEPTS];
-const scopeLabel = (s: Scope) => (s === '*' ? 'Все участки' : DEPT_LABEL[s]);
-const has = (grants: Grant[], p: Permission, d: Scope) => grants.some(g => g.permission === p && g.dept === d);
-
-function describeGrants(grants: Grant[]): string {
-  if (!grants.length) return 'Нет прав';
-  return grants.map(g => (g.permission === 'admin' ? 'Администратор' : `${PERMISSION_LABEL[g.permission]}: ${scopeLabel(g.dept)}`)).join('; ');
-}
-
-// Roles are named sets of rights; anything else is "особые права" set in the table.
-type RoleKind = 'staff' | 'accountant' | 'director' | 'admin' | 'custom';
-const ACCOUNTANT: Grant[] = [{ permission: 'enter', dept: 'accounting' }, { permission: 'view', dept: 'finance' }, { permission: 'view', dept: 'sales' }];
-const ROLE_OPTIONS: Array<{ kind: RoleKind; label: string; hint: string }> = [
-  { kind: 'staff', label: 'Сотрудник участка', hint: 'Каждый день вводит отчёт своего участка' },
-  { kind: 'accountant', label: 'Бухгалтер', hint: 'Месячный отчёт; видит финансы и продажи' },
-  { kind: 'director', label: 'Руководитель', hint: 'Проверяет все отчёты, видит все показатели, управляет сотрудниками' },
-  { kind: 'admin', label: 'Администратор', hint: 'Сотрудники, справочник, настройки; отчёты не видит' },
-  { kind: 'custom', label: 'Особые права', hint: 'Выбрать вручную по участкам' },
-];
-const grantKey = (grants: Grant[]) => grants.map(g => `${g.permission}:${g.dept}`).sort().join(',');
-
-function roleOf(grants: Grant[]): { kind: RoleKind; dept: Dept } {
-  const key = grantKey(grants);
-  if (key === 'admin:*') return { kind: 'admin', dept: 'production' };
-  if (key === 'review:*') return { kind: 'director', dept: 'production' };
-  if (key === grantKey(ACCOUNTANT)) return { kind: 'accountant', dept: 'production' };
-  if (grants.length === 1 && grants[0].permission === 'enter' && DAILY_DEPTS.includes(grants[0].dept as Dept)) {
-    return { kind: 'staff', dept: grants[0].dept as Dept };
-  }
-  return { kind: grants.length ? 'custom' : 'staff', dept: 'production' };
-}
-
-function roleLabel(grants: Grant[]): string {
-  const r = roleOf(grants);
-  if (!grants.length) return 'Нет прав';
-  if (r.kind === 'staff') return `Сотрудник: ${DEPT_LABEL[r.dept]}`;
-  if (r.kind === 'custom') return describeGrants(grants);
-  return ROLE_OPTIONS.find(o => o.kind === r.kind)!.label;
-}
-
-function grantsFor(kind: RoleKind, dept: Dept, custom: Grant[]): Grant[] {
-  if (kind === 'staff') return [{ permission: 'enter', dept }];
-  if (kind === 'accountant') return ACCOUNTANT;
-  if (kind === 'director') return [{ permission: 'review', dept: '*' }];
-  if (kind === 'admin') return [{ permission: 'admin', dept: '*' }];
-  return custom;
-}
 
 function GrantMatrix({ grants, onChange, allowAdmin, disabled }: { grants: Grant[]; onChange: (g: Grant[]) => void; allowAdmin: boolean; disabled: boolean }) {
   const toggle = (permission: Permission, dept: Scope) => onChange(
@@ -306,6 +263,7 @@ function UserDialog({ user, onClose, onSaved }: { user: UserRecord | null; onClo
               <span className="field-hint">Отключённый сотрудник не войдёт, его отчёты останутся.</span>
             </div>
           )}
+          {user.resetRequestedAt && <Banner tone="warn">Сотрудник нажал «Забыли пароль?» — отправьте ему ссылку для смены пароля.</Banner>}
           <p className="muted small">{user.hasPassword ? 'Пароль задан. Если сотрудник его забыл — отправьте новую ссылку.' : 'Сотрудник ещё не задал пароль.'}</p>
           {link ? <AccessLinkBox link={link} /> : (
             <div className="btn-row">
@@ -336,13 +294,17 @@ function accessLabel(u: UserRecord) {
 }
 
 export function UsersPage() {
+  const { me, refreshPulse, requests: openRequests } = useSession();
   const [users, setUsers] = useState<UserRecord[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<UserRecord | 'new' | null>(null);
   const load = useCallback(async () => {
     try { setUsers(await api.get<UserRecord[]>('/users')); setError(null); } catch (e) { setError(errorText(e)); }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  // A new "Забыли пароль?" request (seen by the pulse) reloads the list.
+  useEffect(() => { void load(); }, [load, openRequests]);
+  // Requests this person can answer: the director cannot send links to administrators.
+  const asking = (users ?? []).filter(u => u.resetRequestedAt && u.status === 'active' && (isAdmin(me.grants) || !isAdmin(u.grants)));
 
   return (
     <div className="page">
@@ -359,6 +321,15 @@ export function UsersPage() {
         <button type="button" className="btn btn-primary" onClick={() => setEditing('new')}>Добавить сотрудника</button>
       </header>
       {error && <Banner tone="error">{error}</Banner>}
+      {asking.length > 0 && (
+        <Banner tone="warn">
+          <strong>Просят новый пароль</strong> (нажали «Забыли пароль?»). Откройте карточку и отправьте ссылку для смены пароля:
+          <ul>{asking.map(u => (
+            <li key={u.id}><button type="button" className="link-button" onClick={() => setEditing(u)}>{u.name}</button>
+              <span className="muted"> · {u.login} · {formatDateLong(u.resetRequestedAt!.slice(0, 10))}</span></li>
+          ))}</ul>
+        </Banner>
+      )}
       {users && (
         <div className="table-wrap card">
           <table className="table table-click">
@@ -366,14 +337,17 @@ export function UsersPage() {
             <tbody>
               {users.map(u => (
                 <tr key={u.id} tabIndex={0} onClick={() => setEditing(u)} onKeyDown={e => { if (e.key === 'Enter') setEditing(u); }}>
-                  <td>{u.name}</td><td>{u.login}</td><td>{roleLabel(u.grants)}</td><td>{accessLabel(u)}</td>
+                  <td><span className="person"><Avatar id={u.id} name={u.name} avatar={u.avatar} size={28} />{u.name}</span></td>
+                  <td>{u.login}</td><td>{roleLabel(u.grants)}</td>
+                  <td>{accessLabel(u)}{u.resetRequestedAt && <span className="text-warn"> · просит новый пароль</span>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-      {editing && <UserDialog user={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} />}
+      {editing && <UserDialog user={editing === 'new' ? null : editing} onClose={() => { setEditing(null); void load(); refreshPulse(); }}
+        onSaved={() => { setEditing(null); void load(); refreshPulse(); }} />}
     </div>
   );
 }

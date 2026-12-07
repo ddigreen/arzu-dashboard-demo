@@ -27,8 +27,14 @@ export function initTheme() {
   system().addEventListener('change', () => { if (!chosen()) apply(); });
 }
 
-export function setTheme(theme: Theme) {
-  try { localStorage.setItem(KEY, theme); } catch { /* private mode: applies for this visit only */ }
+/** What the person chose: a fixed theme, or "system" (follow the phone). */
+export const themeChoice = (): Theme | 'system' => chosen() ?? 'system';
+
+export function setTheme(theme: Theme | 'system') {
+  try {
+    if (theme === 'system') localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, theme);
+  } catch { /* private mode: applies for this visit only */ }
   apply();
 }
 

@@ -7,7 +7,11 @@ export interface SessionValue {
   /** Increments whenever the server reports a change; pages refetch on it. */
   dataVersion: number;
   queue: number;
+  /** "Забыли пароль?" requests the director or the administrator can answer. */
+  requests: number;
   refreshPulse: () => void;
+  /** Updates the signed-in person after a profile change (photo, password). */
+  updateMe: (patch: Partial<Me>) => void;
 }
 
 export const SessionContext = createContext<SessionValue | null>(null);

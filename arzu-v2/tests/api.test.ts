@@ -161,6 +161,75 @@ describe('people and access', () => {
   });
 });
 
+describe('own profile and forgotten passwords', () => {
+  const jpeg = (size = 2000) => { const b = new Uint8Array(size); b.set([0xff, 0xd8, 0xff, 0xe0]); return b; };
+
+  it('keeps a profile photo: only real images, small enough, visible to colleagues, removable', async () => {
+    const t = await team();
+    expect((await t.worker.send('PUT', '/profile/avatar', new TextEncoder().encode('<svg>no</svg>'), 'image/svg+xml')).status).toBe(400);
+    expect((await t.worker.send('PUT', '/profile/avatar', jpeg(400_000), 'image/jpeg')).status).toBe(400);
+    const saved = await t.worker.send('PUT', '/profile/avatar', jpeg(), 'image/jpeg');
+    expect(saved.status).toBe(200);
+    const me = (await t.worker.get('/me')).body.user;
+    expect(me.avatar).toBe(saved.body.avatar);
+    const photo = await t.director.raw(`/avatars/${me.id}?v=${encodeURIComponent(me.avatar)}`);
+    expect(photo.status).toBe(200);
+    expect(photo.headers.get('content-type')).toBe('image/jpeg');
+    expect(photo.headers.get('cache-control')).toContain('max-age');
+    expect((await photo.arrayBuffer()).byteLength).toBe(2000);
+    expect((await h.anonymous().raw(`/avatars/${me.id}`)).status).toBe(401);
+    const list = (await t.admin.get('/users')).body as Array<{ login: string; avatar: string | null }>;
+    expect(list.find(u => u.login === 'worker')?.avatar).toBe(me.avatar);
+    expect((await t.worker.send('DELETE', '/profile/avatar', '', 'application/json')).status).toBe(200);
+    expect((await t.worker.get('/me')).body.user.avatar).toBeNull();
+    expect((await t.director.raw(`/avatars/${me.id}`)).status).toBe(404);
+  });
+
+  it('changes the own password with the current one and signs out other devices only', async () => {
+    const t = await team();
+    const phone = new Client(h.env);
+    expect((await phone.post('/auth/login', { login: 'worker', password: PASSWORD })).status).toBe(200);
+    expect((await t.worker.post('/profile/password', { current: 'wrong-password', password: 'new-password-77' })).status).toBe(400);
+    expect((await t.worker.post('/profile/password', { current: PASSWORD, password: 'short' })).status).toBe(400);
+    expect((await t.worker.post('/profile/password', { current: PASSWORD, password: 'new-password-77' })).status).toBe(200);
+    expect((await t.worker.get('/me')).status).toBe(200); // this device stays signed in
+    expect((await phone.get('/me')).status).toBe(401); // the other one is signed out
+    expect((await h.anonymous().post('/auth/login', { login: 'worker', password: PASSWORD })).status).toBe(401);
+    expect((await h.anonymous().post('/auth/login', { login: 'worker', password: 'new-password-77' })).status).toBe(200);
+  });
+
+  it('"выйти на других устройствах" keeps the current one', async () => {
+    const t = await team();
+    const phone = new Client(h.env);
+    await phone.post('/auth/login', { login: 'finance', password: PASSWORD });
+    expect((await t.finance.post('/profile/sessions/end-others')).body).toEqual({ ended: 1 });
+    expect((await phone.get('/me')).status).toBe(401);
+    expect((await t.finance.get('/me')).status).toBe(200);
+  });
+
+  it('"Забыли пароль?" asks the director, never tells whether a login exists, and goes away with the link', async () => {
+    const t = await team();
+    expect((await h.anonymous().post('/auth/forgot', { login: 'nobody-here' })).body).toEqual({ ok: true });
+    expect((await h.anonymous().post('/auth/forgot', { login: 'Worker' })).body).toEqual({ ok: true });
+    expect((await t.director.get('/pulse')).body.requests).toBe(1);
+    expect((await t.worker.get('/pulse')).body.requests).toBe(0);
+    const list = (await t.director.get('/users')).body as Array<{ id: string; login: string; resetRequestedAt: string | null }>;
+    const worker = list.find(u => u.login === 'worker')!;
+    expect(worker.resetRequestedAt).not.toBeNull();
+    // A repeat within half an hour changes nothing (no flood of requests).
+    await h.anonymous().post('/auth/forgot', { login: 'worker' });
+    const again = ((await t.director.get('/users')).body as typeof list).find(u => u.login === 'worker')!;
+    expect(again.resetRequestedAt).toBe(worker.resetRequestedAt);
+    // The director answers with a link: the request is closed.
+    expect((await t.director.post(`/users/${worker.id}/link`)).status).toBe(201);
+    expect((await t.director.get('/pulse')).body.requests).toBe(0);
+    // The director does not see requests of administrators (only an administrator can answer them).
+    await h.anonymous().post('/auth/forgot', { login: 'admin' });
+    expect((await t.director.get('/pulse')).body.requests).toBe(0);
+    expect((await t.admin.get('/pulse')).body.requests).toBe(1);
+  });
+});
+
 describe('permissions', () => {
   it('limits every action to the right department and role', async () => {
     const t = await team();
