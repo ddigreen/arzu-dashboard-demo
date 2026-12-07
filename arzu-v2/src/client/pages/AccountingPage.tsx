@@ -7,13 +7,15 @@ import type { Article, Cashflow, Counterparty, PnlMonth, Receivable } from '../.
 import { api, errorText } from '../api';
 import { COLORS, Chart } from '../components/Chart';
 import { monthTitle } from '../components/ReportView';
-import { Banner, Empty, Field, Help, Modal, Segmented } from '../components/ui';
+import { Banner, Empty, Field, Help, Modal, Segmented, Skeleton } from '../components/ui';
 import { useSession } from '../session';
 import { DayEditor } from './ReportPage';
 
 type Tab = 'pnl' | 'cash' | 'debts' | 'month' | 'dirs';
 
 const tiyn = (v: number | null) => (v === null ? '—' : formatTiyn(v));
+// ECharts hands an empty month to the tooltip as '-' (or undefined), not null.
+const chartValue = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const shiftMonth = (month: string, n: number) => {
   const [y, m] = month.split('-').map(Number);
   const d = new Date(Date.UTC(y, m - 1 + n, 1));
@@ -45,11 +47,11 @@ function PnlTab() {
     yAxis: { type: 'value', splitLine: { lineStyle: { color: COLORS.grid } }, axisLabel: { color: COLORS.muted, formatter: axis } },
     series: [
       { name: 'Выручка', type: 'bar', data: rows.map(r => r.revenueTiyn), itemStyle: { color: COLORS.blue, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 26,
-        tooltip: { valueFormatter: (v: number | null) => tiyn(v) } },
+        tooltip: { valueFormatter: (v: unknown) => tiyn(chartValue(v)) } },
       { name: 'Расходы', type: 'bar', data: rows.map(r => r.expensesTiyn), itemStyle: { color: COLORS.violet, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 26,
-        tooltip: { valueFormatter: (v: number | null) => tiyn(v) } },
+        tooltip: { valueFormatter: (v: unknown) => tiyn(chartValue(v)) } },
       { name: 'Прибыль', type: 'line', data: rows.map(r => r.profitTiyn), lineStyle: { color: COLORS.gold, width: 3 }, itemStyle: { color: COLORS.gold },
-        connectNulls: false, tooltip: { valueFormatter: (v: number | null) => (v === null ? 'не подтверждена' : tiyn(v)) } },
+        connectNulls: false, tooltip: { valueFormatter: (v: unknown) => (chartValue(v) === null ? 'не подтверждена' : tiyn(chartValue(v))) } },
     ],
   }), [rows]);
 
@@ -66,10 +68,11 @@ function PnlTab() {
         сюда не входят — они во вкладке «Движение денег». Прибыль показывается только когда месячный отчёт подтверждён руководителем.
       </Banner>
       {error && <Banner tone="error">{error}</Banner>}
+      {!rows && !error && <Skeleton kind="list" />}
       {rows && option && <section className="card chart-card"><Chart option={option} label="Выручка, расходы и прибыль по месяцам" /></section>}
       {rows && (
         <div className="table-wrap card">
-          <table className="table">
+          <table className="table table-cards">
             <thead><tr><th>Месяц</th><th className="num">Выручка</th><th className="num">Прочие доходы</th><th className="num">Расходы</th><th className="num">Прибыль</th><th className="num">Рентаб.</th><th>Месячный отчёт</th></tr></thead>
             <tbody>
               {[...rows].reverse().map(r => (
@@ -125,6 +128,7 @@ function CashTab({ articles }: { articles: Article[] }) {
         <a className="btn btn-small" href={`/api/export/sales.csv?from=${month}-01&to=${monthEnd(month) < today ? monthEnd(month) : today}`}>Продажи CSV</a>
       </div>
       {error && <Banner tone="error">{error}</Banner>}
+      {!cf && !error && <Skeleton kind="list" />}
       {cf && (
         <>
           <section className="kpis">
@@ -139,7 +143,7 @@ function CashTab({ articles }: { articles: Article[] }) {
             <h3>По статьям</h3>
             {cf.byArticle.length === 0 ? <p className="muted">Нет подтверждённых операций.</p> : (
               <div className="table-wrap">
-                <table className="table">
+                <table className="table table-cards">
                   <thead><tr><th>Статья</th><th className="num">Поступило</th><th className="num">Выплачено</th></tr></thead>
                   <tbody>{cf.byArticle.map(a => (
                     <tr key={a.articleId ?? 'none'}><td>{a.articleId ? a.name : <span className="kpi-note-warn">{a.name}</span>}</td>
@@ -153,7 +157,7 @@ function CashTab({ articles }: { articles: Article[] }) {
             <h3>Операции</h3>
             <p className="muted small">Сумма и назначение — как в подтверждённом отчёте финансов. {mayClassify ? 'Бухгалтер может указать статью; это записывается в историю отчёта.' : ''}</p>
             <div className="table-wrap">
-              <table className="table">
+              <table className="table table-cards">
                 <thead><tr><th>Дата</th><th>Тип</th><th className="num">Сумма</th><th>Назначение / контрагент</th><th>Статья</th></tr></thead>
                 <tbody>{cf.operations.map(o => (
                   <tr key={o.reportId + o.opId}>
@@ -196,12 +200,17 @@ function DebtsTab() {
       <div className="filters"><label>На дату <input type="date" value={asOf} max={today} onChange={e => e.target.value && setAsOf(e.target.value)} /></label></div>
       <Banner tone="info">Долг = начальный долг + продажи (отчёты продаж) − оплаты (поступления в отчётах финансов). Покупатель и плательщик сопоставляются по названию — выбирайте названия из подсказок, чтобы они совпадали.</Banner>
       {error && <Banner tone="error">{error}</Banner>}
-      {rows && rows.length === 0 && <Empty title="Нет продаж с указанным покупателем" />}
+      {!rows && !error && <Skeleton kind="list" />}
+      {rows && rows.length === 0 && (
+        <Empty icon="wallet" title="Долгов покупателей нет">
+          Здесь появятся покупатели, когда в отчётах продаж будет указан покупатель или в справочнике — начальный долг.
+        </Empty>
+      )}
       {rows && rows.length > 0 && (
         <>
           <section className="kpis"><article className="kpi"><h2>Покупатели должны</h2><p className="kpi-value">{formatTiyn(total)}</p></article></section>
           <div className="table-wrap card">
-            <table className="table">
+            <table className="table table-cards">
               <thead><tr><th>Покупатель</th><th className="num">Начальный</th><th className="num">Продано</th><th className="num">Оплачено</th><th className="num">Долг</th><th>Последняя оплата</th></tr></thead>
               <tbody>{rows.map(r => (
                 <tr key={r.key}>
@@ -319,9 +328,11 @@ function DirectoriesTab({ articles, reloadArticles }: { articles: Article[]; rel
       </section>
       <section className="card">
         <div className="card-head"><h3>Покупатели и поставщики</h3><button type="button" className="btn btn-small btn-primary" onClick={() => setEditing('new')}>Добавить</button></div>
-        {parties.length === 0 ? <p className="muted">Пока пусто. Добавьте покупателей — их названия появятся в подсказках у продавцов и финансиста.</p> : (
+        {parties.length === 0 ? (
+          <Empty icon="users" title="Справочник пуст">Добавьте покупателей — их названия появятся в подсказках у продавцов и финансиста.</Empty>
+        ) : (
           <div className="table-wrap">
-            <table className="table table-click">
+            <table className="table table-click table-cards">
               <thead><tr><th>Название</th><th>БИН</th><th>Тип</th><th className="num">Начальный долг</th></tr></thead>
               <tbody>{parties.map(p => (
                 <tr key={p.id} tabIndex={0} onClick={() => setEditing(p)} onKeyDown={e => { if (e.key === 'Enter') setEditing(p); }}>

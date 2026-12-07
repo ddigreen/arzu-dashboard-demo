@@ -4,12 +4,16 @@ import { formatDateShort } from '../../shared/dates';
 import { TASK_STATUS_LABEL, type Item, type Task, type TaskStatus } from '../../shared/types';
 import { api, errorText } from '../api';
 import { itemLabel } from '../components/ProductionForm';
+import { Icon } from '../components/Icon';
 import { TaskProgress } from '../components/TasksPanel';
-import { Banner, Empty, Field, Help, Modal, NumberInput, Segmented } from '../components/ui';
+import { Banner, Empty, Field, Help, Modal, NumberInput, Segmented, Skeleton } from '../components/ui';
 import { useSession } from '../session';
 
 const ITEM_DEPTS: Dept[] = ['production', 'sales'];
 type Tab = 'published' | 'draft' | 'done' | 'all';
+const EMPTY_TITLE: Record<Tab, string> = {
+  published: 'Заданий в работе нет', draft: 'Черновиков нет', done: 'Выполненных заданий пока нет', all: 'Заданий нет',
+};
 
 interface LineDraft { key: number; itemId: string; unit: string; qty: number | null }
 
@@ -170,7 +174,13 @@ export function TasksPage() {
         )}
       </div>
       {error && <Banner tone="error">{error}</Banner>}
-      {tasks && tasks.length === 0 && <Empty title="Заданий нет">{managed.length ? 'Создайте задание — участок увидит его в форме отчёта.' : 'Когда руководитель опубликует задание, оно появится здесь и в форме отчёта.'}</Empty>}
+      {!tasks && !error && <Skeleton kind="list" />}
+      {tasks && tasks.length === 0 && (
+        <Empty icon="list" title={EMPTY_TITLE[tab]}
+          action={managed.length && (tab === 'published' || tab === 'draft') ? <button type="button" className="btn btn-small btn-primary" onClick={() => setEditing('new')}><Icon name="plus" />Новое задание</button> : undefined}>
+          {tab === 'done' ? 'Здесь будут задания, которые участки выполнили.' : managed.length ? 'Создайте задание — участок увидит его в форме отчёта.' : 'Когда руководитель опубликует задание, оно появится здесь и в форме отчёта.'}
+        </Empty>
+      )}
       <ul className="task-cards">
         {tasks?.map(t => {
           const mine = can(me.grants, 'review', t.dept);

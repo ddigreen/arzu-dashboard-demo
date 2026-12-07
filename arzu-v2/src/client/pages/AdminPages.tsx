@@ -7,9 +7,10 @@ import { formatCount, formatGramsAsKg, formatMgAsKg, formatTiyn, parseMoneyToTiy
 import type { AccessLink, CashOpening, Item, PlanEntry, UserRecord } from '../../shared/types';
 import { api, errorText } from '../api';
 import { Avatar } from '../components/Avatar';
+import { Icon } from '../components/Icon';
 import { ItemDialog } from '../components/ItemDialog';
 import { itemLabel } from '../components/ProductionForm';
-import { Banner, Empty, Field, Help, Modal, NumberInput, Segmented } from '../components/ui';
+import { Banner, Empty, Field, Help, Modal, NumberInput, Segmented, Skeleton } from '../components/ui';
 import {
   ROLE_OPTIONS, type RoleKind, SCOPES, grantsFor, has, roleLabel, roleOf, scopeLabel,
 } from '../roles';
@@ -53,10 +54,21 @@ export function CatalogPage() {
         <input type="search" placeholder="Поиск" aria-label="Поиск по названию" value={query} onChange={e => setQuery(e.target.value)} />
       </div>
       {error && <Banner tone="error">{error}</Banner>}
-      {items && shown.length === 0 && <Empty title="Позиций нет">{mayCreate ? 'Добавьте первую позицию.' : 'Позиции добавляет руководитель или администратор.'}</Empty>}
+      {!items && !error && <Skeleton kind="list" />}
+      {items && shown.length === 0 && (query.trim() ? (
+        <Empty icon="search" title="Ничего не нашлось" action={<button type="button" className="btn btn-small" onClick={() => setQuery('')}>Очистить поиск</button>}>
+          В группе «{kind === 'finished' ? 'Готовая продукция' : 'Сырьё и материалы'}» нет позиций со словом «{query.trim()}».
+        </Empty>
+      ) : (
+        <Empty icon="box" title={kind === 'finished' ? 'Готовой продукции пока нет' : 'Сырья и материалов пока нет'}
+          action={mayCreate ? <button type="button" className="btn btn-small btn-primary" onClick={() => setEditing('new')}><Icon name="plus" />Добавить позицию</button> : undefined}>
+          {mayCreate ? (kind === 'finished' ? 'Добавьте то, что выпускает цех: тогда позиция появится в отчётах производства и продаж.' : 'Добавьте материалы склада: тогда их можно будет учитывать в отчёте склада.')
+            : 'Позиции добавляет руководитель или администратор.'}
+        </Empty>
+      ))}
       {shown.length > 0 && (
         <div className="table-wrap card">
-          <table className="table table-click">
+          <table className="table table-click table-cards">
             <thead><tr><th>Позиция</th><th>Артикул</th>{kind === 'finished'
               ? <><th>Упаковка</th><th className="num">Масса 1 шт.</th></>
               : <th className="num">Мин. запас</th>}<th>Статус</th></tr></thead>
@@ -330,9 +342,10 @@ export function UsersPage() {
           ))}</ul>
         </Banner>
       )}
+      {!users && !error && <Skeleton kind="list" />}
       {users && (
         <div className="table-wrap card">
-          <table className="table table-click">
+          <table className="table table-click table-cards">
             <thead><tr><th>Имя</th><th>Логин</th><th>Роль</th><th>Вход</th></tr></thead>
             <tbody>
               {users.map(u => (

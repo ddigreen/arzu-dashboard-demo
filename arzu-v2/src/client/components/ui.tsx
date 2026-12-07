@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { NumberError, parseCount, parseScaled, scaledToInput } from '../../shared/numbers';
 import { STATUS_LABEL, type ReportStatus } from '../../shared/types';
+import { Icon, type IconName } from './Icon';
 
 export function StatusBadge({ status }: { status: ReportStatus }) {
   return <span className={`badge badge-${status}`}>{STATUS_LABEL[status]}</span>;
@@ -15,11 +16,41 @@ export function Banner({ tone = 'info', children, action }: { tone?: 'info' | 'w
   );
 }
 
-export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+/** An empty section: what will be here and, when the person can, the first step as a button. */
+export function Empty({ title, children, icon, action }: { title: string; children?: ReactNode; icon?: IconName; action?: ReactNode }) {
   return (
     <div className="empty">
+      {icon && <span className="empty-icon"><Icon name={icon} /></span>}
       <p className="empty-title">{title}</p>
       {children && <div className="empty-text">{children}</div>}
+      {action && <div className="empty-action">{action}</div>}
+    </div>
+  );
+}
+
+/** Grey outline of what is loading, in place of "Загружаем…": the page keeps its shape. */
+export function Skeleton({ kind }: { kind: 'overview' | 'list' | 'form' }) {
+  const card = (key: number) => (
+    <div className="sk-card" key={key}><span className="sk-line sk-40" /><span className="sk-line sk-big" /><span className="sk-line sk-60" /></div>
+  );
+  return (
+    <div className={`skeleton skeleton-${kind}`} role="status" aria-live="polite">
+      <span className="sr-only">Загружаем…</span>
+      {kind === 'overview' && (
+        <>
+          <div className="sk-row">{[0, 1, 2].map(card)}</div>
+          <div className="sk-charts">{[0, 1, 2, 3].map(i => <div className="sk-card sk-chart" key={i}><span className="sk-line sk-60" /><span className="sk-block" /></div>)}</div>
+        </>
+      )}
+      {kind === 'list' && [0, 1, 2, 3].map(i => (
+        <div className="sk-item" key={i}><span className="sk-dot" /><span className="sk-line sk-60" /><span className="sk-line sk-30" /></div>
+      ))}
+      {kind === 'form' && (
+        <>
+          <div className="sk-card"><span className="sk-line sk-40" /><span className="sk-input" /><span className="sk-input" /></div>
+          <div className="sk-card"><span className="sk-line sk-40" /><span className="sk-input" /></div>
+        </>
+      )}
     </div>
   );
 }

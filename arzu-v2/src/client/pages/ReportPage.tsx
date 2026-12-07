@@ -16,7 +16,7 @@ import { ReportPhotos } from '../components/ReportPhotos';
 import { SalesForm } from '../components/SalesForm';
 import { type TaskFill, TasksPanel } from '../components/TasksPanel';
 import { WarehouseForm } from '../components/WarehouseForm';
-import { Banner, Confirm, Help, StatusBadge } from '../components/ui';
+import { Banner, Confirm, Help, Skeleton, StatusBadge } from '../components/ui';
 import { cacheGet, cacheSet, newLineId } from '../offline';
 import { useSession } from '../session';
 import { type SyncState, useDraftEditor } from '../useDraftEditor';
@@ -177,7 +177,7 @@ export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
     try { await editor.submit(); } catch (e) { setSubmitError(errorText(e)); } finally { setSubmitting(false); }
   }
 
-  if (sync === 'loading' && !draft) return <p className="muted">Загружаем отчёт…</p>;
+  if (sync === 'loading' && !draft) return <Skeleton kind="form" />;
   if (sync === 'error' && !draft) return <Banner tone="error" action={<button className="btn" onClick={() => void editor.reload()}>Повторить</button>}>{editor.message}</Banner>;
   if (!draft) return null;
 

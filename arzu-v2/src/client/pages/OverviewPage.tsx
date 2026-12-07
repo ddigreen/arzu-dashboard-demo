@@ -8,7 +8,7 @@ import { COLORS, Chart, tone } from '../components/Chart';
 import { useTheme } from '../theme';
 import { DayDialog, monthTitle } from '../components/ReportView';
 import { Icon } from '../components/Icon';
-import { Banner, Help, Modal, Segmented } from '../components/ui';
+import { Banner, Help, Modal, Segmented, Skeleton } from '../components/ui';
 import { navigate } from '../router';
 import { useSession } from '../session';
 
@@ -341,7 +341,7 @@ export function OverviewPage() {
       </div>
 
       {error && <Banner tone="error">{error}</Banner>}
-      {!metrics && !error && <p className="muted">Считаем показатели…</p>}
+      {!metrics && !error && <Skeleton kind="overview" />}
 
       {metrics && (
         <div className="overview-top">
@@ -491,7 +491,7 @@ export function OverviewPage() {
         <section className="card">
           <h3>Продажи по позициям</h3>
           <div className="table-wrap">
-            <table className="table">
+            <table className="table table-cards">
               <thead><tr><th>Позиция</th><th className="num">Штук</th><th className="num">Вес</th><th className="num">Выручка</th><th className="num">Цена за шт.</th></tr></thead>
               <tbody>
                 {sl.byItem.map(i => (
@@ -514,7 +514,7 @@ export function OverviewPage() {
         <section className="card">
           <h3>Остатки сырья на {formatDateShort(range.to)}</h3>
           <div className="table-wrap">
-            <table className="table">
+            <table className="table table-cards">
               <thead><tr><th>Материал</th><th className="num">Остаток</th><th className="num">Минимум</th><th>Примечание</th></tr></thead>
               <tbody>
                 {w.materials.map(m => (

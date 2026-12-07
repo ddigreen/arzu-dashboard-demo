@@ -7,7 +7,7 @@ import { api, errorText } from '../api';
 import { useSession } from '../session';
 import { History } from './History';
 import { ReportPhotos } from './ReportPhotos';
-import { Banner, Confirm, Modal, StatusBadge } from './ui';
+import { Banner, Confirm, Modal, Skeleton, StatusBadge } from './ui';
 
 /** One-line summary of a report's totals, shared by the queue, registry and dialogs. */
 export function summaryOf(r: { dept: Dept; noActivity: boolean; totals: Report['totals'] }): string {
@@ -54,7 +54,7 @@ function ReportLines({ report }: { report: Report }) {
     return (
       <>
         <div className="table-wrap">
-          <table className="table">
+          <table className="table table-cards">
             <thead><tr><th>Статья</th><th>Тип</th><th className="num">Сумма</th><th>Комментарий</th></tr></thead>
             <tbody>
               {report.accountingLines.map(l => (
@@ -78,7 +78,7 @@ function ReportLines({ report }: { report: Report }) {
     return (
       <>
         <div className="table-wrap">
-          <table className="table">
+          <table className="table table-cards">
             <thead><tr><th>Материал</th><th className="num">Приход</th><th className="num">Выдано в цех</th><th className="num">Факт остаток</th></tr></thead>
             <tbody>
               {report.warehouseLines.map(l => (
@@ -104,7 +104,7 @@ function ReportLines({ report }: { report: Report }) {
     return (
       <>
         <div className="table-wrap">
-          <table className="table">
+          <table className="table table-cards">
             <thead><tr><th>Позиция</th><th className="num">Ввод</th><th className="num">Штук</th><th className="num">Сумма</th><th>Покупатель</th></tr></thead>
             <tbody>
               {report.salesLines.map(l => (
@@ -132,7 +132,7 @@ function ReportLines({ report }: { report: Report }) {
     return (
       <>
         <div className="table-wrap">
-          <table className="table">
+          <table className="table table-cards">
             <thead><tr><th>Тип</th><th className="num">Сумма</th><th>Назначение</th><th>Контрагент</th></tr></thead>
             <tbody>
               {report.operations.map(o => (
@@ -159,7 +159,7 @@ function ReportLines({ report }: { report: Report }) {
   return (
     <>
       <div className="table-wrap">
-        <table className="table">
+        <table className="table table-cards">
           <thead><tr><th>Позиция</th><th className="num">Ввод</th><th className="num">Штук</th><th className="num">Вес</th></tr></thead>
           <tbody>
             {report.lines.map(l => (
@@ -221,7 +221,7 @@ export function DayDialog({ dept, date, onClose, onChanged }: { dept: Dept; date
       ) : <button type="button" className="btn" onClick={onClose}>Закрыть</button>
     }>
       {error && <Banner tone="error">{error}</Banner>}
-      {!day && !error && <p className="muted">Загружаем…</p>}
+      {!day && !error && <Skeleton kind="list" />}
       {day && !shown && <Banner tone="info">За этот день отчёта нет. В показателях день отмечен как «нет данных», а не как ноль.</Banner>}
       {shown && (
         <>

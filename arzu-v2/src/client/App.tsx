@@ -4,7 +4,7 @@ import type { Me, Pulse } from '../shared/types';
 import { ApiError, api, errorText } from './api';
 import { Avatar } from './components/Avatar';
 import { Icon, type IconName } from './components/Icon';
-import { Banner } from './components/ui';
+import { Banner, Skeleton } from './components/ui';
 import { CatalogPage, SettingsPage, UsersPage } from './pages/AdminPages';
 import { ProfilePage } from './pages/ProfilePage';
 import { ReportPage } from './pages/ReportPage';
@@ -271,11 +271,11 @@ export function App() {
           <main className="content">
             {current === 'profile' && <ProfilePage onLogout={() => void logout()} />}
             {current === 'report' && <ReportPage />}
-            {current === 'overview' && <Suspense fallback={<p className="muted">Загружаем графики…</p>}><OverviewPage /></Suspense>}
+            {current === 'overview' && <Suspense fallback={<Skeleton kind="overview" />}><OverviewPage /></Suspense>}
             {current === 'review' && <ReviewPage />}
             {current === 'tasks' && <TasksPage />}
             {current === 'registry' && <RegistryPage />}
-            {current === 'accounting' && <Suspense fallback={<p className="muted">Загружаем бухгалтерию…</p>}><AccountingPage /></Suspense>}
+            {current === 'accounting' && <Suspense fallback={<Skeleton kind="list" />}><AccountingPage /></Suspense>}
             {current === 'catalog' && <CatalogPage />}
             {current === 'users' && <UsersPage />}
             {current === 'settings' && <SettingsPage />}

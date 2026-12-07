@@ -4,7 +4,7 @@ import { addDays, formatDateShort } from '../../shared/dates';
 import { STATUS_LABEL, type ReportStatus, type ReportSummary } from '../../shared/types';
 import { api, errorText } from '../api';
 import { DayDialog, reportPeriod, summaryOf } from '../components/ReportView';
-import { Banner, Empty, Help, StatusBadge } from '../components/ui';
+import { Banner, Empty, Help, Skeleton, StatusBadge } from '../components/ui';
 import { useSession } from '../session';
 
 export const summaryText = (r: ReportSummary): string => summaryOf(r);
@@ -34,7 +34,12 @@ export function ReviewPage() {
         </div>
       </header>
       {error && <Banner tone="error">{error}</Banner>}
-      {queue && queue.length === 0 && <Empty title="Очередь пуста">Новые отчёты появятся здесь сразу после отправки.</Empty>}
+      {!queue && !error && <Skeleton kind="list" />}
+      {queue && queue.length === 0 && (
+        <Empty icon="check" title="Всё проверено" action={<a className="btn btn-small" href="#/registry">Открыть реестр отчётов</a>}>
+          Новые отчёты появятся здесь сразу после отправки.
+        </Empty>
+      )}
       <ul className="queue">
         {queue?.map(r => (
           <li key={r.id}>
@@ -99,10 +104,17 @@ export function RegistryPage() {
         </label>
       </div>
       {error && <Banner tone="error">{error}</Banner>}
-      {rows && rows.length === 0 && <Empty title="Нет отчётов">Измените период или фильтры.</Empty>}
+      {!rows && !error && <Skeleton kind="list" />}
+      {rows && rows.length === 0 && (
+        <Empty icon="search" title={dept || status ? 'Под эти фильтры отчётов нет' : 'За этот период отчётов нет'} action={dept || status
+          ? <button type="button" className="btn btn-small" onClick={() => { setDept(''); setStatus(''); }}>Сбросить фильтры</button>
+          : <button type="button" className="btn btn-small" onClick={() => setFrom(addDays(to, -89))}>Показать за 90 дней</button>}>
+          {dept || status ? 'Выбран участок или статус — попробуйте без них.' : 'Попробуйте период длиннее.'}
+        </Empty>
+      )}
       {rows && rows.length > 0 && (
         <div className="table-wrap card">
-          <table className="table table-click">
+          <table className="table table-click table-cards">
             <thead><tr><th>Дата</th><th>Участок</th><th>Статус</th><th className="num">Итог</th><th>Отправил</th></tr></thead>
             <tbody>
               {rows.map(r => (
