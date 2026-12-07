@@ -9,7 +9,6 @@ import { useTheme } from '../theme';
 import { DayDialog, monthTitle } from '../components/ReportView';
 import { Banner, Help, Segmented } from '../components/ui';
 import { navigate } from '../router';
-import { setupProgress } from './StartPage';
 import { useSession } from '../session';
 
 type Preset = 'today' | '7' | '30' | 'month' | 'prev-month' | 'custom';
@@ -45,9 +44,8 @@ const tiynAxis = (v: number) => {
 };
 
 export function OverviewPage() {
-  const { today, dataVersion, queue, setup } = useSession();
+  const { today, dataVersion, queue } = useSession();
   const theme = useTheme();
-  const setupState = setup ? setupProgress(setup) : null;
   const [preset, setPreset] = useState<Preset>('30');
   const [range, setRange] = useState(() => rangeFor('30', today));
   const choose = (p: Preset) => { setPreset(p); if (p !== 'custom') setRange(rangeFor(p, today)); };
@@ -235,11 +233,6 @@ export function OverviewPage() {
         ]} />
       </div>
 
-      {setupState && !setupState.complete && (
-        <Banner tone="info" action={<button type="button" className="btn btn-small btn-primary" onClick={() => navigate('start')}>Первые шаги</button>}>
-          Система ещё настраивается: сделано {setupState.done} из {setupState.total} шагов. Пока участки не сдают отчёты, графики будут пустыми.
-        </Banner>
-      )}
       {error && <Banner tone="error">{error}</Banner>}
       {!metrics && !error && <p className="muted">Считаем показатели…</p>}
 

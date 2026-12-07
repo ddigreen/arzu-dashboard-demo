@@ -1,7 +1,7 @@
 // App shell cache so the daily form opens without a network after the first visit.
 // API calls are never cached here: drafts live in IndexedDB and sync when online.
-const CACHE = 'arzu-v2-shell-2';
-const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/brand/arzu-plate.jpg', '/brand/arzu-mark-32.png'];
+const CACHE = 'arzu-v2-shell-3';
+const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/brand/arzu-mark-32.png'];
 
 // Also precache the hashed JS/CSS referenced by index.html, so the form opens
 // offline right after the first visit (not only after the second one).

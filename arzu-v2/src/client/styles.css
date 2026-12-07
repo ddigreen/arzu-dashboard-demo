@@ -106,7 +106,7 @@ p { margin: 0; }
 
 /* ---------- wordmark & shell ---------- */
 .wordmark { font-family: var(--serif); font-weight: 700; letter-spacing: 0.08em; font-size: 1.25rem; color: #fff; }
-.wordmark-large { font-size: 2.4rem; color: var(--graphite); }
+.wordmark-large { font-size: 2.4rem; color: var(--ink); }
 .splash { min-height: 100vh; display: grid; place-items: center; }
 
 .topbar {
@@ -408,10 +408,7 @@ input[type='checkbox'] { width: 1.2rem; height: 1.2rem; min-height: 0; accent-co
 .period-dates { display: inline-flex; align-items: center; gap: 0.4rem; }
 .period-dates input { width: auto; }
 
-/* ---- brand, hints, first steps, theme switch ---- */
-.brand { display: block; height: 34px; width: auto; border-radius: 6px; clip-path: inset(1px round 6px); }
-.brand-large { height: 64px; margin: 0 auto 0.25rem; border-radius: 10px; clip-path: inset(2px round 10px); }
-.splash .brand-large { height: 72px; }
+/* ---- page hints and theme switch ---- */
 .title-row { display: flex; align-items: center; gap: 0.5rem; position: relative; }
 .help { position: relative; display: inline-block; }
 .help-toggle {
@@ -425,19 +422,5 @@ input[type='checkbox'] { width: 1.2rem; height: 1.2rem; min-height: 0; accent-co
   background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
 }
 .help-panel .btn { justify-self: start; }
-.progress-large { height: 10px; }
-.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
-.step { display: grid; grid-template-columns: auto 1fr auto; gap: 0.75rem; align-items: start; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.85rem 1rem; box-shadow: var(--shadow); }
-.step h3 { margin: 0 0 0.2rem; font-size: 1rem; }
-.step-mark { display: inline-grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: var(--chip); color: var(--ink-2); font-weight: 700; font-size: 0.9rem; }
-.step-done .step-mark { background: var(--blue); color: #fff; }
-.step-done h3 { color: var(--muted); }
-.step-depts { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.4rem; }
-.step-depts li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; padding: 0.4rem 0; border-top: 1px solid var(--line); }
 .theme-toggle { background: none; border: 0; color: #c9cfd9; font-size: 1.1rem; cursor: pointer; padding: 0.35rem 0.5rem; border-radius: 8px; line-height: 1; }
 .theme-toggle:hover { color: #fff; background: rgba(255, 255, 255, 0.07); }
-@media (max-width: 760px) {
-  .brand { height: 30px; }
-  .step { grid-template-columns: auto 1fr; }
-  .step > .btn { grid-column: 2; justify-self: start; }
-}

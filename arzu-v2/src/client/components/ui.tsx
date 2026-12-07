@@ -181,7 +181,3 @@ export function Help({ children, label = 'Что здесь и как этим �
   );
 }
 
-/** The «АРЗУ» plate from Ta-Mak's own brand image (see README, «Логотип»). */
-export function BrandLogo({ large = false }: { large?: boolean }) {
-  return <img className={large ? 'brand brand-large' : 'brand'} src="/brand/arzu-plate.jpg" alt="АРЗУ" width={512} height={120} />;
-}

@@ -9,7 +9,6 @@ import { api, errorText } from '../api';
 import { ItemDialog } from '../components/ItemDialog';
 import { itemLabel } from '../components/ProductionForm';
 import { Banner, Empty, Field, Help, Modal, NumberInput, Segmented } from '../components/ui';
-import { takeRouteParams } from '../router';
 import { useSession } from '../session';
 
 // ---------------- catalog ----------------
@@ -27,11 +26,6 @@ export function CatalogPage() {
     try { setItems(await api.get<Item[]>(`/items${manager ? '?archived=1' : ''}`)); setError(null); } catch (e) { setError(errorText(e)); }
   }, [manager]);
   useEffect(() => { void load(); }, [load]);
-  // From "Первые шаги": #/catalog?new=finished|material opens a new item of that group.
-  useEffect(() => {
-    const wanted = takeRouteParams().get('new');
-    if (wanted === 'finished' || wanted === 'material') { setKind(wanted); setEditing('new'); }
-  }, []);
 
   const mayCreate = manager || (kind === 'finished' ? can(me.grants, 'enter', 'production') || can(me.grants, 'enter', 'sales') : can(me.grants, 'enter', 'warehouse'));
   const shown = (items ?? []).filter(i => i.kind === kind && itemLabel(i).toLowerCase().includes(query.trim().toLowerCase()));
@@ -198,15 +192,13 @@ function AccessLinkBox({ link }: { link: AccessLink }) {
   );
 }
 
-function UserDialog({ user, preset, onClose, onSaved }: {
-  user: UserRecord | null; preset?: { kind: RoleKind; dept: Dept }; onClose: () => void; onSaved: () => void;
-}) {
+function UserDialog({ user, onClose, onSaved }: { user: UserRecord | null; onClose: () => void; onSaved: () => void }) {
   const { me } = useSession();
   const actorIsAdmin = isAdmin(me.grants);
   // The director manages everyone except administrators and cannot change their own role.
   const locked = !!user && !actorIsAdmin && isAdmin(user.grants);
   const selfLocked = !!user && user.id === me.id && !actorIsAdmin;
-  const initial = preset ?? roleOf(user?.grants ?? []);
+  const initial = roleOf(user?.grants ?? []);
   const [name, setName] = useState(user?.name ?? '');
   const [login, setLogin] = useState(user?.login ?? '');
   const [password, setPassword] = useState('');
@@ -344,25 +336,14 @@ function accessLabel(u: UserRecord) {
 }
 
 export function UsersPage() {
-  const { refreshPulse } = useSession();
   const [users, setUsers] = useState<UserRecord[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<UserRecord | 'new' | null>(null);
-  const [preset, setPreset] = useState<{ kind: RoleKind; dept: Dept } | undefined>(undefined);
   const load = useCallback(async () => {
     try { setUsers(await api.get<UserRecord[]>('/users')); setError(null); } catch (e) { setError(errorText(e)); }
   }, []);
   useEffect(() => { void load(); }, [load]);
-  // From "Первые шаги": #/users?new=director|accountant|staff&dept=… opens a new employee with that role.
-  useEffect(() => {
-    const params = takeRouteParams();
-    const kind = params.get('new');
-    const dept = params.get('dept') as Dept | null;
-    if (kind === 'director' || kind === 'accountant' || kind === 'staff') {
-      setPreset({ kind, dept: dept && DAILY_DEPTS.includes(dept) ? dept : 'production' });
-      setEditing('new');
-    }
-  }, []);
+
   return (
     <div className="page">
       <header className="page-head">
@@ -392,8 +373,7 @@ export function UsersPage() {
           </table>
         </div>
       )}
-      {editing && <UserDialog user={editing === 'new' ? null : editing} preset={editing === 'new' ? preset : undefined}
-        onClose={() => { setEditing(null); setPreset(undefined); }} onSaved={() => { setEditing(null); setPreset(undefined); refreshPulse(); void load(); }} />}
+      {editing && <UserDialog user={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} />}
     </div>
   );
 }

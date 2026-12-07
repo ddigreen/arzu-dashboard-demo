@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { Me, SetupStatus } from '../shared/types';
+import type { Me } from '../shared/types';
 
 export interface SessionValue {
   me: Me;
@@ -8,8 +8,6 @@ export interface SessionValue {
   dataVersion: number;
   queue: number;
   refreshPulse: () => void;
-  /** "Первые шаги" status for the director and the administrator; null for everyone else. */
-  setup: SetupStatus | null;
 }
 
 export const SessionContext = createContext<SessionValue | null>(null);

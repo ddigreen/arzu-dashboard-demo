@@ -1,12 +1,11 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEPTS, LIVE_DEPTS, can, canReadReports, deptsWith, isAdmin, isCompanyReviewer } from '../shared/depts';
-import type { Me, Pulse, SetupStatus } from '../shared/types';
+import type { Me, Pulse } from '../shared/types';
 import { ApiError, api, errorText } from './api';
-import { Banner, BrandLogo } from './components/ui';
+import { Banner } from './components/ui';
 import { CatalogPage, SettingsPage, UsersPage } from './pages/AdminPages';
 import { ReportPage } from './pages/ReportPage';
 import { RegistryPage, ReviewPage } from './pages/ReviewPage';
-import { StartPage, setupProgress } from './pages/StartPage';
 import { TasksPage } from './pages/TasksPage';
 import { WelcomePage } from './pages/WelcomePage';
 import { type Route, navigate, useRoute, useWelcomeToken } from './router';
@@ -20,19 +19,11 @@ const AccountingPage = lazy(() => import('./pages/AccountingPage').then(m => ({ 
 
 interface NavItem { route: Route; label: string }
 
-const managesPeople = (me: Me) => isAdmin(me.grants) || isCompanyReviewer(me.grants);
-
-function navFor(me: Me, setup: SetupStatus | null): NavItem[] {
+function navFor(me: Me): NavItem[] {
   const g = me.grants;
   const items: NavItem[] = [];
-  // "Первые шаги" stays in the menu until the required setup is done: first for the administrator
-  // (it is their start page), right after "Обзор" for the director.
-  const setupOpen = managesPeople(me) && (setup ? !setupProgress(setup).complete : isAdmin(g));
-  const start: NavItem = { route: 'start', label: 'Первые шаги' };
-  if (setupOpen && !can(g, 'view', 'production')) items.push(start);
   if (deptsWith(g, 'enter').some(d => LIVE_DEPTS.includes(d))) items.push({ route: 'report', label: 'Мой отчёт' });
   if (can(g, 'view', 'production') || can(g, 'view', 'finance')) items.push({ route: 'overview', label: 'Обзор' });
-  if (setupOpen && can(g, 'view', 'production')) items.push(start);
   if (deptsWith(g, 'review').length) items.push({ route: 'review', label: 'Проверка' });
   if (DEPTS.some(d => canReadReports(g, d))) items.push({ route: 'tasks', label: 'Задания' });
   if (DEPTS.some(d => canReadReports(g, d))) items.push({ route: 'registry', label: 'Реестр' });
@@ -58,7 +49,7 @@ function Login({ onLogin }: { onLogin: (me: Me, today: string) => void }) {
           onLogin(r.user, r.today);
         } catch (err) { setError(errorText(err)); setBusy(false); }
       }}>
-        <BrandLogo large />
+        <p className="wordmark wordmark-large">ARZU</p>
         <p className="muted">Учёт производства «Та-мак»</p>
         <label className="field"><span className="field-label">Логин</span>
           <input value={login} onChange={e => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" required />
@@ -81,7 +72,6 @@ export function App() {
   const [pulse, setPulse] = useState<Pulse>({ queue: 0, changedAt: null });
   const [dataVersion, setDataVersion] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [setup, setSetup] = useState<SetupStatus | null>(null);
   const lastChange = useRef<string | null>(null);
   const route = useRoute();
   const theme = useTheme();
@@ -125,16 +115,7 @@ export function App() {
     return () => { clearInterval(interval); document.removeEventListener('visibilitychange', tick); window.removeEventListener('online', tick); };
   }, [me, refreshPulse]);
 
-  // Setup status for the director and the administrator. The pulse only follows reports, so it is
-  // also re-read on every move between sections (people and items are added on other pages).
-  useEffect(() => {
-    if (!me || !managesPeople(me)) { setSetup(null); return; }
-    let live = true;
-    api.get<SetupStatus>('/setup').then(s => { if (live) setSetup(s); }, () => undefined);
-    return () => { live = false; };
-  }, [me, dataVersion, route]);
-
-  const nav = useMemo(() => (me ? navFor(me, setup) : []), [me, setup]);
+  const nav = useMemo(() => (me ? navFor(me) : []), [me]);
   const welcomeOpen = !!welcomeToken && !welcomeUsed;
   useEffect(() => {
     // Leave a one-time link alone even if someone is already signed in on this device.
@@ -144,8 +125,8 @@ export function App() {
   useEffect(() => { setMenuOpen(false); }, [route]);
 
   const session: SessionValue | null = useMemo(
-    () => (me ? { me, today, dataVersion, queue: pulse.queue, refreshPulse: () => void refreshPulse(), setup } : null),
-    [me, today, dataVersion, pulse.queue, refreshPulse, setup],
+    () => (me ? { me, today, dataVersion, queue: pulse.queue, refreshPulse: () => void refreshPulse() } : null),
+    [me, today, dataVersion, pulse.queue, refreshPulse],
   );
 
   const signedIn = (user: Me, t: string) => { setMe(user); setToday(t); localStorage.setItem('arzu:last-me', JSON.stringify({ user, today: t })); };
@@ -153,7 +134,7 @@ export function App() {
   if (welcomeOpen) {
     return <WelcomePage token={welcomeToken} onDone={(user, t) => { signedIn(user, t); setState('ready'); setWelcomeUsed(true); }} />;
   }
-  if (state === 'checking') return <div className="splash"><BrandLogo large /></div>;
+  if (state === 'checking') return <div className="splash"><p className="wordmark wordmark-large">ARZU</p></div>;
   if (state === 'offline-unknown') return <main className="login"><Banner tone="warn">Нет связи с сервером. Подключитесь к интернету для первого входа.</Banner></main>;
   if (!me || !session) return <Login onLogin={signedIn} />;
 
@@ -166,7 +147,7 @@ export function App() {
           <button type="button" className="menu-toggle" aria-expanded={menuOpen} aria-controls="main-nav" onClick={() => setMenuOpen(o => !o)}>
             <span aria-hidden="true">☰</span><span className="sr-only">Меню</span>
           </button>
-          <BrandLogo />
+          <span className="wordmark">ARZU</span>
           <nav id="main-nav" className={`nav${menuOpen ? ' nav-open' : ''}`} aria-label="Разделы">
             {nav.map(n => (
               <a key={n.route} href={`#/${n.route}`} className={n.route === current ? 'active' : ''} aria-current={n.route === current ? 'page' : undefined}>
@@ -189,7 +170,6 @@ export function App() {
           </div>
         </header>
         <main className="content">
-          {current === 'start' && <StartPage />}
           {current === 'report' && <ReportPage />}
           {current === 'overview' && <Suspense fallback={<p className="muted">Загружаем графики…</p>}><OverviewPage /></Suspense>}
           {current === 'review' && <ReviewPage />}

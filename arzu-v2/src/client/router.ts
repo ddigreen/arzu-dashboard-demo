@@ -1,22 +1,15 @@
 import { useEffect, useState } from 'react';
 
-export type Route = 'start' | 'report' | 'overview' | 'review' | 'tasks' | 'registry' | 'accounting' | 'catalog' | 'users' | 'settings';
-const ROUTES: Route[] = ['start', 'report', 'overview', 'review', 'tasks', 'registry', 'accounting', 'catalog', 'users', 'settings'];
+export type Route = 'report' | 'overview' | 'review' | 'tasks' | 'registry' | 'accounting' | 'catalog' | 'users' | 'settings';
+const ROUTES: Route[] = ['report', 'overview', 'review', 'tasks', 'registry', 'accounting', 'catalog', 'users', 'settings'];
 
 const parse = (): Route | null => {
   const name = window.location.hash.replace(/^#\/?/, '').split('?')[0];
   return (ROUTES as string[]).includes(name) ? (name as Route) : null;
 };
 
-export function navigate(route: Route, params?: Record<string, string>) {
-  window.location.hash = '/' + route + (params ? '?' + new URLSearchParams(params).toString() : '');
-}
-
-/** One-shot parameters after the route (`#/users?new=staff&dept=warehouse`), removed once read. */
-export function takeRouteParams(): URLSearchParams {
-  const [path, query] = window.location.hash.split('?');
-  if (query) history.replaceState(null, '', path);
-  return new URLSearchParams(query ?? '');
+export function navigate(route: Route) {
+  window.location.hash = '/' + route;
 }
 
 /** `#/welcome/<token>`: the one-time link a new employee gets to choose a password. */

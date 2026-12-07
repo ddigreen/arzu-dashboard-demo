@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Me } from '../../shared/types';
 import { api, errorText } from '../api';
-import { Banner, BrandLogo } from '../components/ui';
+import { Banner } from '../components/ui';
 
 /** Opened from the one-time link: the person sees their login and chooses a password. */
 export function WelcomePage({ token, onDone }: { token: string; onDone: (me: Me, today: string) => void }) {
@@ -28,7 +28,7 @@ export function WelcomePage({ token, onDone }: { token: string; onDone: (me: Me,
           onDone(r.user, r.today);
         } catch (err) { setError(errorText(err)); setBusy(false); }
       }}>
-        <BrandLogo large />
+        <p className="wordmark wordmark-large">ARZU</p>
         {!info && !error && <p className="muted">Проверяем ссылку…</p>}
         {info && (
           <>
