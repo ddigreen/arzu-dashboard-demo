@@ -1,11 +1,11 @@
 import { BarChart, LineChart } from 'echarts/charts';
-import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
+import { DataZoomComponent, GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { useEffect, useRef } from 'react';
 import { type Theme, currentTheme, useTheme } from '../theme';
 
-echarts.use([BarChart, LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
+echarts.use([BarChart, LineChart, DataZoomComponent, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 
 export const COLORS = {
   blue: '#2f5fe0',
@@ -36,9 +36,12 @@ function themed(value: unknown, theme: Theme): unknown {
   return value; // functions (formatters) and anything else stay as they are
 }
 
-/** Thin React wrapper; a click on a bar/point reports the category (date) index. */
-export function Chart({ option, height = 280, onPick, label }: {
-  option: echarts.EChartsCoreOption; height?: number; onPick?: (index: number) => void; label: string;
+/**
+ * Thin React wrapper; a click on a bar/point reports the category (date) index.
+ * `height` may be CSS ("100%" in a square tile); `zoom` adds wheel/pinch zoom and a range slider.
+ */
+export function Chart({ option, height = 280, onPick, label, zoom = false }: {
+  option: echarts.EChartsCoreOption; height?: number | string; onPick?: (index: number) => void; label: string; zoom?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
@@ -67,12 +70,23 @@ export function Chart({ option, height = 280, onPick, label }: {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const dark = theme === 'dark';
     const tooltip = (option as { tooltip?: object }).tooltip;
+    const grid = (option as { grid?: Record<string, unknown> }).grid;
     chart.current?.setOption({
       animation: !reduce,
       ...(themed(option, theme) as object),
       ...(tooltip && dark ? { tooltip: { ...tooltip, backgroundColor: '#20252c', borderColor: '#3a424e', textStyle: { color: '#e7eaf0' } } } : {}),
+      ...(zoom ? {
+        grid: { ...grid, bottom: 64 },
+        dataZoom: [
+          { type: 'inside', xAxisIndex: 0 },
+          {
+            type: 'slider', xAxisIndex: 0, height: 22, bottom: 12, brushSelect: false,
+            textStyle: { color: tone(COLORS.muted, theme) }, borderColor: tone(COLORS.grid, theme),
+          },
+        ],
+      } : {}),
     }, { notMerge: true });
-  }, [option, theme]);
+  }, [option, theme, zoom]);
 
   return <div className="chart" ref={ref} style={{ height }} role="img" aria-label={label} />;
 }

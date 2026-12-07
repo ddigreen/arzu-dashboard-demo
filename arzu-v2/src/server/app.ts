@@ -18,9 +18,11 @@ import { createItem, listItems, updateItem } from './catalog';
 import { type AppEnv, ApiError, badRequest, forbidden, notFound } from './core';
 import { listSettings, metrics, setOpening, setPlan, stockBefore } from './metrics';
 import {
-  discardCorrection, getDay, history, listReports, loadReport, pulse, review, reviewQueue, saveDraft, startCorrection, submit,
+  dayStatus, discardCorrection, getDay, history, listReports, loadReport, previousReport, pulse, review, reviewQueue, saveDraft, startCorrection,
+  submit,
 } from './reports';
 import { changeOwnPassword, deleteAvatar, endOtherSessions, loadAvatar, requestPasswordReset, saveAvatar } from './profile';
+import { addPhoto, deletePhoto, loadPhoto } from './photos';
 import { sameOrigin } from './security';
 import { accessLinkInfo, createAccessLink, createUser, listUsers, mayManageUsers, setPasswordByLink, updateUser } from './users';
 
@@ -122,6 +124,19 @@ app.put('/days/:dept/:date/draft', async c =>
   c.json(await saveDraft(c.env.DB, c.get('user'), c.req.param('dept'), c.req.param('date'), today(c), await body(c, draftBodySchema))));
 app.post('/days/:dept/:date/correction', async c =>
   c.json(await startCorrection(c.env.DB, c.get('user'), c.req.param('dept'), c.req.param('date'), await body(c, correctionBodySchema)), 201));
+app.get('/days/:dept/:date/previous', async c =>
+  c.json({ report: await previousReport(c.env.DB, c.get('user'), c.req.param('dept'), c.req.param('date')) }));
+app.get('/day-status', async c => c.json(await dayStatus(c.env.DB, c.get('user'), c.req.query('date') ?? today(c))));
+// Photos of documents attached to a report.
+app.put('/reports/:id/photos', async c => c.json(await addPhoto(c.env.DB, c.get('user'), c.req.param('id'), await c.req.arrayBuffer()), 201));
+app.delete('/photos/:id', async c => {
+  await deletePhoto(c.env.DB, c.get('user'), c.req.param('id'));
+  return c.json({ ok: true });
+});
+app.get('/photos/:id', async c => {
+  const { mime, bytes } = await loadPhoto(c.env.DB, c.get('user'), c.req.param('id'));
+  return new Response(bytes.slice().buffer, { headers: { 'Content-Type': mime, 'Cache-Control': 'private, max-age=31536000, immutable' } });
+});
 app.get('/days/:dept/:date/history', async c =>
   c.json(await history(c.env.DB, c.get('user'), c.req.param('dept'), c.req.param('date'))));
 

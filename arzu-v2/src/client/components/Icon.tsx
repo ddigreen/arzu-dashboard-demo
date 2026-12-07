@@ -16,6 +16,12 @@ const PATHS = {
   sun: 'M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.5 1.5 M17.5 17.5L19 19 M5 19l1.5-1.5 M17.5 6.5L19 5 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   upload: 'M12 16V4 M7 9l5-5 5 5 M4 16v5h16v-5',
   key: 'M15 7a4 4 0 1 1-3.9 4.9L3 20v-3h3v-3h3l2.1-2.1A4 4 0 0 1 15 7z M16 9h.01',
+  expand: 'M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5',
+  camera: 'M3 7h4l2-3h6l2 3h4v14H3V7 M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
+  copy: 'M8 8h12v12H8z M16 8V4H4v12h4',
+  minus: 'M5 12h14',
+  plus: 'M12 5v14 M5 12h14',
+  trash: 'M4 7h16 M10 11v6 M14 11v6 M6 7l1 13h10l1-13 M9 7V4h6v3',
 } as const;
 
 export type IconName = keyof typeof PATHS;

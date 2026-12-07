@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { formatCount, formatMgAsKg, piecesFor, weightMgFor } from '../../shared/numbers';
 import type { Item, ProductionData, ProductionLine } from '../../shared/types';
 import { newLineId } from '../offline';
+import { Icon } from './Icon';
 import { Field, NumberInput } from './ui';
 
 export interface LineView {
@@ -50,9 +51,9 @@ export function productionTotals(data: ProductionData, saved: ProductionLine[], 
   return { pieces: data.lines.length ? pieces : null, weightMg, withoutWeight, complete };
 }
 
-export function ProductionForm({ data, onChange, items, saved, readOnly, onNewItem, onCopyYesterday }: {
+export function ProductionForm({ data, onChange, items, saved, readOnly, onNewItem, onCopyPrevious }: {
   data: ProductionData; onChange: (d: ProductionData) => void; items: Item[]; saved: ProductionLine[]; readOnly: boolean;
-  onNewItem: (lineId: string | null) => void; onCopyYesterday: (() => void) | null;
+  onNewItem: (lineId: string | null) => void; onCopyPrevious: (() => void) | null;
 }) {
   const noteId = useId();
   const savedBy = new Map(saved.map(l => [l.id, l]));
@@ -80,8 +81,8 @@ export function ProductionForm({ data, onChange, items, saved, readOnly, onNewIt
         <section className="card">
           <div className="card-head">
             <h3>Выпуск продукции</h3>
-            {!readOnly && onCopyYesterday && data.lines.length === 0 && (
-              <button type="button" className="btn btn-small" onClick={onCopyYesterday}>Как вчера</button>
+            {!readOnly && onCopyPrevious && data.lines.length === 0 && (
+              <button type="button" className="btn btn-small" onClick={onCopyPrevious}><Icon name="copy" />Как в прошлый раз</button>
             )}
           </div>
           {data.lines.length === 0 && <p className="muted">Добавьте позиции, которые выпустили за день.</p>}
@@ -109,7 +110,7 @@ export function ProductionForm({ data, onChange, items, saved, readOnly, onNewIt
                     )}
                   </div>
                   <div className="line-body">
-                    <NumberInput label="Количество" value={line.qty} disabled={readOnly}
+                    <NumberInput label="Количество" value={line.qty} disabled={readOnly} stepper
                       onChange={qty => setLine(line.id, { qty })} placeholder="0" />
                     <Field label="Единица">
                       <select value={line.unit} disabled={readOnly} aria-label={`Единица, строка ${index + 1}`}

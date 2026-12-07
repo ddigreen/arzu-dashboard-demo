@@ -4,6 +4,7 @@ import { formatGramsAsKg } from '../../shared/numbers';
 import type { Item, MaterialStock, WarehouseData, WarehouseLine } from '../../shared/types';
 import { newLineId } from '../offline';
 import { itemLabel } from './ProductionForm';
+import { Icon } from './Icon';
 import { Field, NumberInput } from './ui';
 
 const signedKg = (g: number) => (g > 0 ? '+' : g < 0 ? '−' : '') + formatGramsAsKg(Math.abs(g));
@@ -20,9 +21,11 @@ export function warehouseTotals(data: WarehouseData) {
  * yesterday plus today's receipts minus issues. A physical count, when entered, is
  * compared with it and the difference is shown immediately.
  */
-export function WarehouseForm({ data, onChange, materials, saved, stock, stockAsOf, readOnly, onNewItem }: {
+export function WarehouseForm({ data, onChange, materials, saved, stock, stockAsOf, readOnly, onNewItem, onCopyPrevious = null }: {
   data: WarehouseData; onChange: (d: WarehouseData) => void; materials: Item[]; saved: WarehouseLine[];
   stock: Map<string, MaterialStock> | null; stockAsOf: string | null; readOnly: boolean; onNewItem: () => void;
+  /** Same materials as the last warehouse report, all amounts left empty. */
+  onCopyPrevious?: (() => void) | null;
 }) {
   const noteId = useId();
   const set = (patch: Partial<WarehouseData>) => onChange({ ...data, ...patch });
@@ -46,11 +49,16 @@ export function WarehouseForm({ data, onChange, materials, saved, stock, stockAs
         <section className="card">
           <div className="card-head">
             <h3>Сырьё и материалы, кг</h3>
-            {!readOnly && free.length > 0 && (
-              <button type="button" className="btn btn-small" onClick={() => set({ lines: [...data.lines, ...free.map(m => blank(m.id))] })}>
-                Добавить все материалы
-              </button>
-            )}
+            <div className="btn-row">
+              {!readOnly && onCopyPrevious && data.lines.length === 0 && (
+                <button type="button" className="btn btn-small" onClick={onCopyPrevious}><Icon name="copy" />Как в прошлый раз</button>
+              )}
+              {!readOnly && free.length > 0 && (
+                <button type="button" className="btn btn-small" onClick={() => set({ lines: [...data.lines, ...free.map(m => blank(m.id))] })}>
+                  Добавить все материалы
+                </button>
+              )}
+            </div>
           </div>
           {data.lines.length === 0 && <p className="muted">Укажите приход, выдачу в производство и, если пересчитывали, фактический остаток.</p>}
           <ol className="lines">

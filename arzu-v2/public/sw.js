@@ -1,6 +1,6 @@
 // App shell cache so the daily form opens without a network after the first visit.
 // API calls are never cached here: drafts live in IndexedDB and sync when online.
-const CACHE = 'arzu-v2-shell-3';
+const CACHE = 'arzu-v2-shell-4';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/brand/arzu-mark-32.png'];
 
 // Also precache the hashed JS/CSS referenced by index.html, so the form opens
@@ -42,7 +42,8 @@ self.addEventListener('fetch', event => {
   }
   event.respondWith(
     caches.match(request).then(hit => hit || fetch(request).then(response => {
-      if (response.ok) {
+      // Never keep a page under a file's name (a missing build file answered with HTML).
+      if (response.ok && !(response.headers.get('content-type') ?? '').includes('text/html')) {
         const copy = response.clone();
         caches.open(CACHE).then(cache => cache.put(request, copy));
       }

@@ -29,9 +29,21 @@ function useNarrow() {
   }, []);
   return narrow;
 }
+// After a site update an open tab still knows the old file names: if a page part fails to load,
+// reload once to get the new version (not more often than once a minute, so it cannot loop).
+function reloadOnce<T>(load: () => Promise<T>): Promise<T> {
+  return load().catch(error => {
+    const last = Number(sessionStorage.getItem('arzu:reloaded-at') ?? 0);
+    if (Date.now() - last > 60_000) {
+      sessionStorage.setItem('arzu:reloaded-at', String(Date.now()));
+      window.location.reload();
+    }
+    throw error;
+  });
+}
 // Charts are heavy; load them only for people who open the dashboard.
-const OverviewPage = lazy(() => import('./pages/OverviewPage').then(m => ({ default: m.OverviewPage })));
-const AccountingPage = lazy(() => import('./pages/AccountingPage').then(m => ({ default: m.AccountingPage })));
+const OverviewPage = lazy(() => reloadOnce(() => import('./pages/OverviewPage')).then(m => ({ default: m.OverviewPage })));
+const AccountingPage = lazy(() => reloadOnce(() => import('./pages/AccountingPage')).then(m => ({ default: m.AccountingPage })));
 
 interface NavItem { route: Route; label: string; icon: IconName; group: 'work' | 'manage' }
 

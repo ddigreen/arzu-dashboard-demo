@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { Dept } from '../../shared/depts';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { DAILY_DEPTS, DEPT_LABEL, can, type Dept } from '../../shared/depts';
 import { addDays, formatDateLong, formatDateShort } from '../../shared/dates';
 import { formatCount, formatGramsAsKg, formatMgAsKg, formatTiyn } from '../../shared/numbers';
-import type { Coverage, Metrics, PnlMonth, Task } from '../../shared/types';
+import type { Coverage, DayStatus, Metrics, PnlMonth, Task } from '../../shared/types';
 import { api, errorText } from '../api';
 import { COLORS, Chart, tone } from '../components/Chart';
 import { useTheme } from '../theme';
 import { DayDialog, monthTitle } from '../components/ReportView';
-import { Banner, Help, Segmented } from '../components/ui';
+import { Icon } from '../components/Icon';
+import { Banner, Help, Modal, Segmented } from '../components/ui';
 import { navigate } from '../router';
 import { useSession } from '../session';
 
@@ -43,8 +44,82 @@ const tiynAxis = (v: number) => {
   return Math.abs(tenge) >= 1e6 ? `${(tenge / 1e6).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} млн` : `${Math.round(tenge / 1000)} тыс`;
 };
 
+const covered = (c: Coverage | undefined) => !!c && c.expected > 0 && c.approved / c.expected >= 0.8;
+
+/**
+ * Change against the previous period of the same length. Shown only when both periods are at least
+ * 80% covered by approved reports: otherwise "+500%" would only mean "fewer reports back then".
+ */
+function change(cur: number | null | undefined, prev: number | null | undefined, covCur?: Coverage, covPrev?: Coverage): { text: string; up: boolean } | null {
+  if ((covCur || covPrev) && !(covered(covCur) && covered(covPrev))) return null;
+  if (cur === null || cur === undefined || prev === null || prev === undefined || prev === 0) return null;
+  const v = ((cur - prev) / Math.abs(prev)) * 100;
+  if (!Number.isFinite(v)) return null;
+  const rounded = Math.round(v);
+  return { text: `${rounded > 0 ? '+' : rounded < 0 ? '−' : ''}${Math.abs(rounded)}%`, up: rounded >= 0 };
+}
+
+function KeyStat({ label, value, sub, delta, note }: {
+  label: string; value: string; sub?: ReactNode; delta: { text: string; up: boolean } | null; note?: ReactNode;
+}) {
+  return (
+    <article className="key-stat">
+      <h2>{label}</h2>
+      <p className="key-value">{value}</p>
+      {delta && <p className={`key-delta ${delta.up ? 'key-up' : 'key-down'}`}>{delta.text} <span className="muted">к прошлому периоду</span></p>}
+      {sub && <p className="kpi-sub">{sub}</p>}
+      {note}
+    </article>
+  );
+}
+
+const STATUS_TEXT: Record<DayStatus['depts'][number]['status'], string> = {
+  approved: 'Подтверждён', submitted: 'Ждёт проверки', returned: 'Возвращён', draft: 'Не отправлен', missing: 'Нет отчёта',
+};
+
+/** "Кто не сдал отчёт": today's (or yesterday's) state of every department this person checks. */
+function DayStatusCard({ today, refresh, onOpen }: { today: string; refresh: number; onOpen: (dept: Dept, date: string) => void }) {
+  const [which, setWhich] = useState<'today' | 'yesterday'>('today');
+  const date = which === 'today' ? today : addDays(today, -1);
+  const [st, setSt] = useState<DayStatus | null>(null);
+  useEffect(() => { api.get<DayStatus>(`/day-status?date=${date}`).then(setSt, () => setSt(null)); }, [date, refresh]);
+  if (!st) return null;
+  const done = st.depts.filter(d => d.status === 'approved' || d.status === 'submitted').length;
+  return (
+    <section className="day-status" aria-label="Отчёты участков">
+      <div className="day-status-head">
+        <h2>Отчёты {which === 'today' ? 'за сегодня' : 'за вчера'}</h2>
+        <Segmented label="День" value={which} onChange={setWhich} options={[{ value: 'today', label: 'Сегодня' }, { value: 'yesterday', label: 'Вчера' }]} />
+      </div>
+      <p className="muted small">Сдали {done} из {st.depts.length}</p>
+      <ul>
+        {st.depts.map(d => (
+          <li key={d.dept}>
+            <button type="button" onClick={() => onOpen(d.dept, date)}>
+              <span className="day-status-dept">{DEPT_LABEL[d.dept]}</span>
+              <span className={`badge day-${d.status}`}>{STATUS_TEXT[d.status]}{d.status === 'approved' && d.noActivity ? ' · без работы' : ''}</span>
+              {(d.status === 'missing' || d.status === 'draft' || d.status === 'returned') && (
+                <span className="day-status-who">
+                  {d.status === 'missing'
+                    ? (d.responsible.length ? `Ответственные: ${d.responsible.join(', ')}` : 'Никто не назначен на участок')
+                    : `Заполняет: ${d.author ?? d.responsible.join(', ')}`}
+                </span>
+              )}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+type ChartKey = 'production' | 'finance' | 'sales' | 'warehouse';
+
 export function OverviewPage() {
-  const { today, dataVersion, queue } = useSession();
+  const { me, today, dataVersion, queue } = useSession();
+  const reviewsDays = DAILY_DEPTS.some(d => can(me.grants, 'review', d));
+  const [expanded, setExpanded] = useState<ChartKey | null>(null);
+  const closeExpanded = useCallback(() => setExpanded(null), []);
   const theme = useTheme();
   const [preset, setPreset] = useState<Preset>('30');
   const [range, setRange] = useState(() => rangeFor('30', today));
@@ -67,8 +142,18 @@ export function OverviewPage() {
     produced: true, plan: true, inflow: true, outflow: true, balance: true, revenue: true, sold: true, received: true, issued: true, stock: true,
   });
 
+  // The same period just before, for the changes next to the main numbers.
+  const [prev, setPrev] = useState<Metrics | null>(null);
   const load = useCallback(async () => {
-    try { setMetrics(await api.get<Metrics>(`/metrics?from=${range.from}&to=${range.to}`)); setError(null); } catch (e) { setError(errorText(e)); }
+    const days = spanDays(range.from, range.to);
+    const prevTo = addDays(range.from, -1);
+    try {
+      const [cur, before] = await Promise.all([
+        api.get<Metrics>(`/metrics?from=${range.from}&to=${range.to}`),
+        api.get<Metrics>(`/metrics?from=${addDays(prevTo, -(days - 1))}&to=${prevTo}`).catch(() => null),
+      ]);
+      setMetrics(cur); setPrev(before); setError(null);
+    } catch (e) { setError(errorText(e)); }
   }, [range.from, range.to]);
   useEffect(() => { void load(); }, [load, dataVersion]);
 
@@ -204,6 +289,28 @@ export function OverviewPage() {
     </button>
   );
 
+  const charts: Array<{ key: ChartKey; dept: Dept; title: string; label: string; option: Record<string, unknown>; legend: ReactNode; note?: string }> = dates.length > 1 ? [
+    ...(p && productionOption ? [{
+      key: 'production' as const, dept: 'production' as const, title: 'Выпуск по дням, шт.', label: 'График выпуска по дням', option: productionOption,
+      legend: <>{legendButton('produced', 'Выпуск', COLORS.blue)}{legendButton('plan', 'План', COLORS.gold)}</>,
+      note: 'Пустой день — нет подтверждённого отчёта, это не ноль.',
+    }] : []),
+    ...(f && financeOption ? [{
+      key: 'finance' as const, dept: 'finance' as const, title: 'Деньги по дням, ₸', label: 'График денежных потоков по дням', option: financeOption,
+      legend: <>{legendButton('inflow', 'Поступило', COLORS.blue)}{legendButton('outflow', 'Выплачено', COLORS.violet)}{legendButton('balance', 'Остаток', COLORS.graphite)}</>,
+    }] : []),
+    ...(sl && salesOption ? [{
+      key: 'sales' as const, dept: 'sales' as const, title: 'Продажи по дням', label: 'График продаж по дням', option: salesOption,
+      legend: <>{legendButton('revenue', 'Выручка', COLORS.blue)}{legendButton('sold', 'Продано, шт.', COLORS.violet)}</>,
+      note: 'Выручка — по отчётам продаж; поступившие деньги — в графике денег.',
+    }] : []),
+    ...(w && warehouseOption ? [{
+      key: 'warehouse' as const, dept: 'warehouse' as const, title: 'Склад сырья по дням', label: 'График движения сырья по дням', option: warehouseOption,
+      legend: <>{legendButton('received', 'Приход', COLORS.blue)}{legendButton('issued', 'Выдано в цех', COLORS.violet)}{legendButton('stock', 'Остаток', COLORS.graphite)}</>,
+      note: 'Остаток считается: последний пересчёт + приход − выдача.',
+    }] : []),
+  ] : [];
+
   return (
     <div className="page">
       <header className="page-head">
@@ -237,25 +344,61 @@ export function OverviewPage() {
       {!metrics && !error && <p className="muted">Считаем показатели…</p>}
 
       {metrics && (
-        <section className="kpis" aria-label="Главные показатели">
+        <div className="overview-top">
+          <div className="chart-grid">
+            {charts.map(c => (
+              <section key={c.key} className="card chart-tile">
+                <div className="tile-head">
+                  <h3>{c.title}</h3>
+                  <button type="button" className="icon-button tile-expand" onClick={() => setExpanded(c.key)} aria-label={`Развернуть: ${c.title}`} title="Развернуть">
+                    <Icon name="expand" />
+                  </button>
+                </div>
+                <div className="legend">{c.legend}</div>
+                <div className="tile-chart">
+                  <Chart option={c.option} height="100%" label={c.label} onPick={i => dates[i] && setOpen({ dept: c.dept, date: dates[i] })} />
+                </div>
+              </section>
+            ))}
+            {charts.length === 0 && <p className="muted chart-empty">Графики появятся, когда в периоде будет больше одного дня.</p>}
+          </div>
+          <aside className="key-side" aria-label="Главные показатели">
+            {p && (
+              <KeyStat label="Выпуск" value={p.produced === null ? '—' : `${formatCount(p.produced)} шт.`}
+                delta={change(p.produced, prev?.production?.produced, p.coverage, prev?.production?.coverage)}
+                sub={[p.planFactPct !== null ? `${pct(p.planFactPct)} плана` : '', p.weightKnownMg ? formatMgAsKg(p.weightKnownMg) : ''].filter(Boolean).join(' · ')}
+                note={p.coverage.approved < p.coverage.expected ? <CoverageNote c={p.coverage} dept="Производство" /> : undefined} />
+            )}
+            {sl && (
+              <KeyStat label="Выручка" value={tiyn(sl.revenueTiyn)} delta={change(sl.revenueTiyn, prev?.sales?.revenueTiyn, sl.coverage, prev?.sales?.coverage)}
+                sub={sl.soldPieces !== null ? `продано ${formatCount(sl.soldPieces)} шт.` : undefined} />
+            )}
+            {f && (
+              <KeyStat label="Деньги на конец периода" value={tiyn(f.balance.valueTiyn)}
+                delta={change(f.balance.valueTiyn, prev?.finance?.balance.valueTiyn)}
+                sub={f.balance.valueTiyn === null && f.balance.lastKnownTiyn !== null
+                  ? <>последний известный: <strong>{formatTiyn(f.balance.lastKnownTiyn)}</strong> на {formatDateShort(f.balance.lastKnownDate!)}</>
+                  : undefined} />
+            )}
+            {queue > 0 && (
+              <button type="button" className="key-queue" onClick={() => navigate('review')}>
+                <span>Ждут проверки</span><strong>{queue}</strong>
+              </button>
+            )}
+            {reviewsDays && <DayStatusCard today={today} refresh={dataVersion} onOpen={(dept, date) => setOpen({ dept, date })} />}
+          </aside>
+        </div>
+      )}
+
+      {metrics && (
+        <section className="kpis" aria-label="Остальные показатели">
           {p && (
-            <>
-              <article className="kpi">
-                <h2>Произведено</h2>
-                <p className="kpi-value">{p.produced === null ? '—' : `${formatCount(p.produced)} шт.`}</p>
-                <p className="kpi-sub">
-                  {p.weightKnownMg ? formatMgAsKg(p.weightKnownMg) : ''}
-                  {p.piecesWithoutWeight > 0 ? ` · без веса ${formatCount(p.piecesWithoutWeight)} шт.` : ''}
-                  {p.planFactPct !== null ? ` · ${pct(p.planFactPct)} плана` : ''}
-                </p>
-                <CoverageNote c={p.coverage} dept="Производство" />
-              </article>
-              <article className="kpi">
-                <h2>Брак</h2>
-                <p className="kpi-value">{p.defect === null ? '—' : `${formatCount(p.defect)} шт.`}</p>
-                <p className="kpi-sub">{p.defectRatePct !== null ? `${pct(p.defectRatePct)} от выпуска` : ''}{p.rawUsedG ? ` · сырьё ${formatGramsAsKg(p.rawUsedG)}` : ''}</p>
-              </article>
-            </>
+            <article className="kpi">
+              <h2>Брак</h2>
+              <p className="kpi-value">{p.defect === null ? '—' : `${formatCount(p.defect)} шт.`}</p>
+              <p className="kpi-sub">{p.defectRatePct !== null ? `${pct(p.defectRatePct)} от выпуска` : ''}{p.rawUsedG ? ` · сырьё ${formatGramsAsKg(p.rawUsedG)}` : ''}</p>
+              {p.piecesWithoutWeight > 0 && <p className="kpi-note">Выпуск без веса: {formatCount(p.piecesWithoutWeight)} шт.</p>}
+            </article>
           )}
           {tasks && tasks.length > 0 && (() => {
             const overdue = tasks.filter(t => t.overdue).length;
@@ -339,52 +482,11 @@ export function OverviewPage() {
                 <p className="kpi-value">{tiyn(f.outflowTiyn)}</p>
                 <p className="kpi-sub">{f.opexTiyn ? `операционные ${formatTiyn(f.opexTiyn)}` : ''}</p>
               </article>
-              <article className="kpi">
-                <h2>Деньги на конец периода</h2>
-                <p className="kpi-value">{tiyn(f.balance.valueTiyn)}</p>
-                {f.balance.valueTiyn === null && f.balance.lastKnownTiyn !== null && (
-                  <p className="kpi-sub">Последний подтверждённый: <strong>{formatTiyn(f.balance.lastKnownTiyn)}</strong> на конец {formatDateShort(f.balance.lastKnownDate!)}</p>
-                )}
-                <p className={`kpi-note${f.balance.valueTiyn === null ? ' kpi-note-warn' : ''}`}>
-                  {f.balance.reason ?? `от остатка на начало ${formatDateShort(f.balance.openingDate!)}`}
-                </p>
-              </article>
             </>
           )}
         </section>
       )}
 
-      {p && productionOption && dates.length > 1 && (
-        <section className="card chart-card">
-          <div className="card-head">
-            <h3>Выпуск по дням, шт.</h3>
-            <div className="legend">{legendButton('produced', 'Выпуск', COLORS.blue)}{legendButton('plan', 'План', COLORS.gold)}</div>
-          </div>
-          <Chart option={productionOption} label="График выпуска по дням" onPick={i => dates[i] && setOpen({ dept: 'production', date: dates[i] })} />
-          <p className="muted small">Пустой день — нет подтверждённого отчёта. Это не ноль.</p>
-        </section>
-      )}
-      {f && financeOption && dates.length > 1 && (
-        <section className="card chart-card">
-          <div className="card-head">
-            <h3>Деньги по дням, ₸</h3>
-            <div className="legend">
-              {legendButton('inflow', 'Поступило', COLORS.blue)}{legendButton('outflow', 'Выплачено', COLORS.violet)}{legendButton('balance', 'Остаток', COLORS.graphite)}
-            </div>
-          </div>
-          <Chart option={financeOption} label="График денежных потоков по дням" onPick={i => dates[i] && setOpen({ dept: 'finance', date: dates[i] })} />
-        </section>
-      )}
-      {sl && salesOption && dates.length > 1 && (
-        <section className="card chart-card">
-          <div className="card-head">
-            <h3>Продажи по дням</h3>
-            <div className="legend">{legendButton('revenue', 'Выручка', COLORS.blue)}{legendButton('sold', 'Продано, шт.', COLORS.violet)}</div>
-          </div>
-          <Chart option={salesOption} label="График продаж по дням" onPick={i => dates[i] && setOpen({ dept: 'sales', date: dates[i] })} />
-          <p className="muted small">Выручка — сумма продаж по отчётам отдела продаж. Поступившие деньги показаны отдельно, в финансах.</p>
-        </section>
-      )}
       {sl && sl.byItem.length > 0 && (
         <section className="card">
           <h3>Продажи по позициям</h3>
@@ -406,18 +508,6 @@ export function OverviewPage() {
           {sl.byItem.some(i => i.unpricedPieces > 0) && (
             <p className="muted small">* Часть штук продана без суммы по позиции: в v17 выручка вводилась одной суммой на день, она — в строке «Продукция без разбивки (v17)». Цена за штуку посчитана только по строкам с суммой.</p>
           )}
-        </section>
-      )}
-      {w && warehouseOption && dates.length > 1 && (
-        <section className="card chart-card">
-          <div className="card-head">
-            <h3>Склад сырья по дням</h3>
-            <div className="legend">
-              {legendButton('received', 'Приход', COLORS.blue)}{legendButton('issued', 'Выдано в цех', COLORS.violet)}{legendButton('stock', 'Остаток', COLORS.graphite)}
-            </div>
-          </div>
-          <Chart option={warehouseOption} label="График движения сырья по дням" onPick={i => dates[i] && setOpen({ dept: 'warehouse', date: dates[i] })} />
-          <p className="muted small">Остаток не вводится, а считается: последний пересчёт + приход − выдача. После дня без отчёта он неизвестен до следующего пересчёта.</p>
         </section>
       )}
       {w && w.materials.length > 0 && (
@@ -444,6 +534,20 @@ export function OverviewPage() {
           </div>
         </section>
       )}
+      {expanded && (() => {
+        const c = charts.find(x => x.key === expanded);
+        if (!c) return null;
+        return (
+          <Modal title={c.title} onClose={closeExpanded} full>
+            <div className="legend">{c.legend}</div>
+            <div className="chart-full">
+              <Chart option={c.option} height="100%" zoom label={c.label}
+                onPick={i => { if (dates[i]) { setExpanded(null); setOpen({ dept: c.dept, date: dates[i] }); } }} />
+            </div>
+            <p className="muted small">Колесом мыши или двумя пальцами — приблизить, ползунок снизу — выбрать часть периода. Нажмите на день, чтобы открыть его отчёт.{c.note ? ` ${c.note}` : ''}</p>
+          </Modal>
+        );
+      })()}
       {open && <DayDialog dept={open.dept} date={open.date} onClose={() => setOpen(null)} onChanged={() => void load()} />}
     </div>
   );

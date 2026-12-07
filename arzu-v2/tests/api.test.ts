@@ -230,6 +230,68 @@ describe('own profile and forgotten passwords', () => {
   });
 });
 
+describe('faster daily reports and the day status', () => {
+  const jpeg = (size = 3000) => { const b = new Uint8Array(size); b.set([0xff, 0xd8, 0xff, 0xe0]); return b; };
+
+  it('attaches up to three photos while the report is editable; readers see them; a correction keeps them', async () => {
+    const t = await team();
+    const item = await product(t.director);
+    const d = await draft(t.worker, 'production', today, productionData(item.id, 5));
+    const id = d.body.id as string;
+    expect((await t.worker.send('PUT', `/reports/${id}/photos`, new TextEncoder().encode('not an image'), 'image/jpeg')).status).toBe(400);
+    expect((await t.finance.send('PUT', `/reports/${id}/photos`, jpeg(), 'image/jpeg')).status).toBe(403);
+    const first = await t.worker.send('PUT', `/reports/${id}/photos`, jpeg(), 'image/jpeg');
+    expect(first.status).toBe(201);
+    await t.worker2.send('PUT', `/reports/${id}/photos`, jpeg(), 'image/jpeg'); // anyone entering production
+    await t.worker.send('PUT', `/reports/${id}/photos`, jpeg(), 'image/jpeg');
+    expect((await t.worker.send('PUT', `/reports/${id}/photos`, jpeg(), 'image/jpeg')).status).toBe(400); // fourth
+    const day = (await t.director.get(`/days/production/${today}`)).body;
+    expect(day.open.photos).toHaveLength(3);
+    const photo = await t.director.raw(`/photos/${first.body.id}`);
+    expect(photo.status).toBe(200);
+    expect(photo.headers.get('content-type')).toBe('image/jpeg');
+    expect((await t.finance.raw(`/photos/${first.body.id}`)).status).toBe(404); // finance cannot read production
+    expect((await t.worker.send('DELETE', `/photos/${first.body.id}`, '', 'application/json')).status).toBe(200);
+    // Submitted: photos are fixed until the report comes back.
+    const s = await t.worker.post(`/reports/${id}/submit`, { baseVersion: d.body.version });
+    expect((await t.worker.send('PUT', `/reports/${id}/photos`, jpeg(), 'image/jpeg')).status).toBe(400);
+    await t.director.post(`/reports/${id}/approve`, { baseVersion: s.body.version });
+    const corr = await t.worker.post(`/days/production/${today}/correction`, { reason: 'Пересчитали коробки' });
+    expect(corr.body.photos).toHaveLength(2);
+    expect(corr.body.photos[0].id).not.toBe(day.open.photos[1].id); // copies, not the same rows
+  });
+
+  it('"как в прошлый раз" takes the latest real report before the date, skipping days without work', async () => {
+    const t = await team();
+    const item = await product(t.director);
+    await approvedProduction(t, addDays(today, -3), item.id, 5);
+    await draft(t.worker, 'production', addDays(today, -1), { noActivity: true, note: null, defectPieces: 0, rawUsedG: 0, lines: [] });
+    const prev = (await t.worker.get(`/days/production/${today}/previous`)).body.report;
+    expect(prev.date).toBe(addDays(today, -3));
+    expect(prev.lines[0]).toMatchObject({ itemId: item.id, unit: 'кор.', qty: 5 });
+    expect((await t.worker.get(`/days/production/${addDays(today, -3)}/previous`)).body.report).toBeNull();
+    expect((await t.finance.get(`/days/production/${today}/previous`)).status).toBe(403);
+  });
+
+  it('shows the director who has not submitted today, with the people responsible', async () => {
+    const t = await team();
+    const item = await product(t.director);
+    expect((await t.worker.get(`/day-status?date=${today}`)).status).toBe(403);
+    const d = await draft(t.worker, 'production', today, productionData(item.id, 2));
+    let st = (await t.director.get(`/day-status?date=${today}`)).body;
+    const by = (x: typeof st) => Object.fromEntries(x.depts.map((r: { dept: string }) => [r.dept, r]));
+    expect(by(st).production).toMatchObject({ status: 'draft', author: 'Асан', responsible: ['Асан', 'Марат'] });
+    expect(by(st).finance).toMatchObject({ status: 'missing', responsible: ['Айгерим'] });
+    expect(by(st).warehouse).toMatchObject({ status: 'missing', responsible: [] });
+    await t.worker.post(`/reports/${d.body.id}/submit`, { baseVersion: d.body.version });
+    st = (await t.director.get(`/day-status?date=${today}`)).body;
+    expect(by(st).production.status).toBe('submitted');
+    // A finance reviewer sees only finance.
+    const finReviewer = await h.user('fin-review', [{ permission: 'review', dept: 'finance' }]);
+    expect((await finReviewer.get(`/day-status?date=${today}`)).body.depts.map((r: { dept: string }) => r.dept)).toEqual(['finance']);
+  });
+});
+
 describe('permissions', () => {
   it('limits every action to the right department and role', async () => {
     const t = await team();

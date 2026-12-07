@@ -3,32 +3,10 @@ import { api, errorText } from '../api';
 import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { Banner, Field, Help, Segmented } from '../components/ui';
+import { shrinkImage } from '../images';
 import { describeGrants, roleShort } from '../roles';
 import { useSession } from '../session';
 import { setTheme, themeChoice, useTheme } from '../theme';
-
-const SIDE = 256;
-
-/** Square crop from the centre, 256×256 JPEG: a few dozen kilobytes instead of a phone photo's megabytes. */
-async function shrink(file: File): Promise<Blob> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const side = Math.min(img.naturalWidth, img.naturalHeight);
-    const canvas = document.createElement('canvas');
-    canvas.width = SIDE;
-    canvas.height = SIDE;
-    canvas.getContext('2d')!.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, SIDE, SIDE);
-    return await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Не удалось обработать фото.'))), 'image/jpeg', 0.86));
-  } catch {
-    throw new Error('Не удалось открыть фото. Выберите снимок в формате JPEG или PNG.');
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
 
 function PhotoCard() {
   const { me, updateMe } = useSession();
@@ -49,7 +27,7 @@ function PhotoCard() {
               if (!file) return;
               setBusy(true); setError(null);
               try {
-                const r = await api.upload<{ avatar: string }>('/profile/avatar', await shrink(file));
+                const r = await api.upload<{ avatar: string }>('/profile/avatar', await shrinkImage(file, 256, { square: true, quality: 0.86 }));
                 updateMe({ avatar: r.avatar });
               } catch (err) { setError(errorText(err)); }
               setBusy(false);

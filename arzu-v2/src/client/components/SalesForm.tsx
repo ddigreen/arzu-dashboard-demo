@@ -3,6 +3,7 @@ import { formatCount, formatMgAsKg, formatTiyn } from '../../shared/numbers';
 import type { Counterparty, Item, SalesData, SalesLine } from '../../shared/types';
 import { newLineId } from '../offline';
 import { itemLabel, viewLine } from './ProductionForm';
+import { Icon } from './Icon';
 import { Field, NumberInput } from './ui';
 
 export function salesTotals(data: SalesData, saved: SalesLine[], items: Item[]) {
@@ -23,9 +24,11 @@ export function salesTotals(data: SalesData, saved: SalesLine[], items: Item[]) 
 }
 
 /** Sales by item: quantity in the operator's unit (same packaging rules as production) and the amount of the sale. */
-export function SalesForm({ data, onChange, items, saved, readOnly, onNewItem, parties = [] }: {
+export function SalesForm({ data, onChange, items, saved, readOnly, onNewItem, parties = [], onCopyPrevious = null }: {
   data: SalesData; onChange: (d: SalesData) => void; items: Item[]; saved: SalesLine[]; readOnly: boolean; onNewItem: () => void;
   parties?: Counterparty[];
+  /** Same items and customers as the last sales report, quantities and sums left empty. */
+  onCopyPrevious?: (() => void) | null;
 }) {
   const noteId = useId();
   const listId = useId();
@@ -51,7 +54,12 @@ export function SalesForm({ data, onChange, items, saved, readOnly, onNewItem, p
 
       {!data.noActivity && (
         <section className="card">
-          <h3>Продажи</h3>
+          <div className="card-head">
+            <h3>Продажи</h3>
+            {!readOnly && onCopyPrevious && data.lines.length === 0 && (
+              <button type="button" className="btn btn-small" onClick={onCopyPrevious}><Icon name="copy" />Как в прошлый раз</button>
+            )}
+          </div>
           {data.lines.length === 0 && <p className="muted">Одна строка — одна позиция в отгрузке. Оплату покупателя вносит финансист отдельно.</p>}
           <ol className="lines">
             {data.lines.map((line, index) => {
@@ -77,7 +85,7 @@ export function SalesForm({ data, onChange, items, saved, readOnly, onNewItem, p
                     )}
                   </div>
                   <div className="line-body">
-                    <NumberInput label="Количество" value={line.qty} disabled={readOnly} onChange={qty => setLine(line.id, { qty })} placeholder="0" />
+                    <NumberInput label="Количество" value={line.qty} disabled={readOnly} stepper onChange={qty => setLine(line.id, { qty })} placeholder="0" />
                     <Field label="Единица">
                       <select value={line.unit} disabled={readOnly} aria-label={`Единица, строка ${index + 1}`} onChange={e => setLine(line.id, { unit: e.target.value })}>
                         {v.units.map(u => <option key={u} value={u}>{u}</option>)}

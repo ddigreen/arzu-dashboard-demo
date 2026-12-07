@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DEPT_LABEL, LIVE_DEPTS, deptsWith, type Dept } from '../../shared/depts';
-import { addDays, formatDateLong, formatDateShort } from '../../shared/dates';
+import { formatDateLong, formatDateShort } from '../../shared/dates';
 import { accountingProblems, financeProblems, productionProblems, salesProblems, warehouseProblems } from '../../shared/rules';
 import type {
-  AccountingData, Article, Counterparty, DayView, FinanceData, HistoryEvent, Item, MaterialStock, ProductionData, SalesData,
+  AccountingData, Article, Counterparty, FinanceData, HistoryEvent, Item, MaterialStock, ProductionData, Report, ReportPhoto, SalesData,
   WarehouseData,
 } from '../../shared/types';
 import { AccountingForm } from '../components/AccountingForm';
@@ -12,6 +12,7 @@ import { FinanceForm } from '../components/FinanceForm';
 import { History } from '../components/History';
 import { ItemDialog } from '../components/ItemDialog';
 import { ProductionForm, productionTotals } from '../components/ProductionForm';
+import { ReportPhotos } from '../components/ReportPhotos';
 import { SalesForm } from '../components/SalesForm';
 import { type TaskFill, TasksPanel } from '../components/TasksPanel';
 import { WarehouseForm } from '../components/WarehouseForm';
@@ -124,23 +125,43 @@ export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
   const readOnly = sync === 'locked' || sync === 'loading' || !draft;
   const savedLines = open?.lines ?? [];
 
-  const copyYesterday = useMemo(() => {
-    if (dept !== 'production') return null;
+  // "Как в прошлый раз": the last real report of this department before the date (a weekend or a day
+  // without work is skipped). Production takes the quantities too; sales and the warehouse only the
+  // positions, because their amounts change every day.
+  const [copied, setCopied] = useState<string | null>(null);
+  const copyPrevious = useMemo(() => {
+    if (dept !== 'production' && dept !== 'sales' && dept !== 'warehouse') return null;
     return async () => {
       try {
-        const prev = await api.get<DayView>(`/days/production/${addDays(date, -1)}`);
-        const source = prev.open ?? prev.approved;
-        if (!source || !source.lines.length || !draft) {
-          setSubmitError('За вчера нет строк, которые можно скопировать.');
-          return;
-        }
+        const { report } = await api.get<{ report: Report | null }>(`/days/${dept}/${date}/previous`);
         const active = new Set(items.map(i => i.id));
-        const lines = source.lines.filter(l => active.has(l.itemId)).map(l => ({ id: newLineId(), itemId: l.itemId, unit: l.unit, qty: l.qty }));
-        editor.edit({ ...(draft.data as ProductionData), lines });
+        if (!report || !draft) { setSubmitError('Прошлых отчётов участка пока нет — заполните строки вручную.'); return; }
+        const when = formatDateShort(report.date);
+        if (dept === 'production') {
+          const lines = report.lines.filter(l => active.has(l.itemId)).map(l => ({ id: newLineId(), itemId: l.itemId, unit: l.unit, qty: l.qty }));
+          editor.edit({ ...(draft.data as ProductionData), lines });
+          setCopied(`Подставлены позиции и количество из отчёта за ${when}. Проверьте количество в каждой строке.`);
+        } else if (dept === 'sales') {
+          const lines = report.salesLines.filter(l => active.has(l.itemId))
+            .map(l => ({ id: newLineId(), itemId: l.itemId, unit: l.unit, qty: null, amountTiyn: null, customer: l.customer }));
+          editor.edit({ ...(draft.data as SalesData), lines });
+          setCopied(`Подставлены позиции и покупатели из отчёта за ${when}. Впишите количество и суммы.`);
+        } else {
+          const lines = report.warehouseLines.filter(l => active.has(l.itemId))
+            .map(l => ({ id: newLineId(), itemId: l.itemId, receivedG: null, issuedG: null, countedG: null }));
+          editor.edit({ ...(draft.data as WarehouseData), lines });
+          setCopied(`Подставлены материалы из отчёта за ${when}. Впишите приход, выдачу и остаток.`);
+        }
         setSubmitError(null);
       } catch (e) { setSubmitError(errorText(e)); }
     };
   }, [dept, date, draft, items, editor]);
+
+  // Photos: the open report's while it is being filled, otherwise the approved one's.
+  const photoSource = open ?? approved;
+  const [photos, setPhotos] = useState<{ reportId: string | null; list: ReportPhoto[] } | null>(null);
+  const shownPhotos = photos && photos.reportId === (photoSource?.id ?? null) ? photos.list : photoSource?.photos ?? [];
+  const photosEditable = !readOnly && sync !== 'conflict' && dept !== 'accounting' && (!open || open.status === 'draft' || open.status === 'returned');
 
   async function submit() {
     if (!draft) return;
@@ -199,6 +220,7 @@ export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
         </Banner>
       )}
 
+      {copied && <Banner tone="info" action={<button type="button" className="btn btn-small" onClick={() => setCopied(null)}>Понятно</button>}>{copied}</Banner>}
       {(dept === 'production' || dept === 'sales') && (
         <TasksPanel dept={dept} date={date} readOnly={readOnly || sync === 'conflict'} refreshKey={day?.open?.version}
           onFill={(f: TaskFill) => {
@@ -213,16 +235,16 @@ export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
       )}
       {dept === 'production' && (
         <ProductionForm data={draft.data as ProductionData} onChange={editor.edit} items={items} saved={savedLines}
-          readOnly={readOnly || sync === 'conflict'} onNewItem={lineId => setItemDialog({ lineId })} onCopyYesterday={copyYesterday} />
+          readOnly={readOnly || sync === 'conflict'} onNewItem={lineId => setItemDialog({ lineId })} onCopyPrevious={copyPrevious} />
       )}
       {dept === 'warehouse' && (
         <WarehouseForm data={draft.data as WarehouseData} onChange={editor.edit} materials={items} saved={open?.warehouseLines ?? []}
           stock={stock ? new Map(stock.materials.map(m => [m.itemId, m])) : null} stockAsOf={stock?.asOf ?? null}
-          readOnly={readOnly || sync === 'conflict'} onNewItem={() => setItemDialog({ lineId: null })} />
+          readOnly={readOnly || sync === 'conflict'} onNewItem={() => setItemDialog({ lineId: null })} onCopyPrevious={copyPrevious} />
       )}
       {dept === 'sales' && (
         <SalesForm data={draft.data as SalesData} onChange={editor.edit} items={items} saved={open?.salesLines ?? []} parties={parties}
-          readOnly={readOnly || sync === 'conflict'} onNewItem={() => setItemDialog({ lineId: null })} />
+          readOnly={readOnly || sync === 'conflict'} onNewItem={() => setItemDialog({ lineId: null })} onCopyPrevious={copyPrevious} />
       )}
       {dept === 'finance' && (
         <FinanceForm data={draft.data as FinanceData} onChange={editor.edit} readOnly={readOnly || sync === 'conflict'} articles={articles} parties={parties} />
@@ -230,6 +252,12 @@ export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
       {dept === 'accounting' && (
         <AccountingForm data={draft.data as AccountingData} onChange={editor.edit} articles={articles} saved={open?.accountingLines ?? []}
           month={date.slice(0, 7)} readOnly={readOnly || sync === 'conflict'} />
+      )}
+
+      {dept !== 'accounting' && (
+        <ReportPhotos photos={shownPhotos} editable={photosEditable}
+          ensureReport={async () => (open && open.status !== 'draft' && open.status !== 'returned' ? null : editor.ensureSaved())}
+          onChanged={list => setPhotos({ reportId: editor.draft?.reportId ?? photoSource?.id ?? null, list })} />
       )}
 
       {problems.length > 0 && (

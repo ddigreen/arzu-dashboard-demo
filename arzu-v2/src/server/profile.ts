@@ -11,7 +11,7 @@ export const AVATAR_MAX_BYTES = 300_000;
 const REQUEST_REPEAT_MS = 30 * 60 * 1000;
 
 /** Image type from the first bytes, never from what the browser claims. */
-function sniffImage(bytes: Uint8Array): 'image/jpeg' | 'image/png' | 'image/webp' | null {
+export function sniffImage(bytes: Uint8Array): 'image/jpeg' | 'image/png' | 'image/webp' | null {
   if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
   if (bytes.length > 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((b, i) => bytes[i] === b)) return 'image/png';
   const ascii = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));

@@ -13,7 +13,15 @@ export default {
       return Response.redirect(url.toString(), 308);
     }
     if (url.pathname.startsWith('/api/') || url.pathname === '/api') return app.fetch(request, env, ctx);
-    if (env.ASSETS) return env.ASSETS.fetch(request);
+    if (env.ASSETS) {
+      const response = await env.ASSETS.fetch(request);
+      // A build file that no longer exists (an old tab after an update) must be a 404, not the page:
+      // otherwise the browser gets HTML where it expects a script and caches it.
+      if (url.pathname.startsWith('/assets/') && response.headers.get('content-type')?.includes('text/html')) {
+        return new Response('Not found', { status: 404 });
+      }
+      return response;
+    }
     return new Response('Not found', { status: 404 });
   },
 } satisfies ExportedHandler<Env>;

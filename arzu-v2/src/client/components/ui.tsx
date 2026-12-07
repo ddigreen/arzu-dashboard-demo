@@ -51,9 +51,11 @@ export function Field({ label, hint, error, children, htmlFor }: {
  * Text input for exact decimals. Keeps what the person typed ("45," while typing)
  * and reports a value only when it parses. Empty = unknown (null), not zero.
  */
-export function NumberInput({ value, onChange, scale = 0, label, hint, suffix, disabled, placeholder }: {
+export function NumberInput({ value, onChange, scale = 0, label, hint, suffix, disabled, placeholder, stepper }: {
   value: number | null; onChange: (v: number | null) => void; scale?: number; label: string; hint?: ReactNode;
   suffix?: string; disabled?: boolean; placeholder?: string;
+  /** Big − and + buttons around a whole-number field (counting boxes on a phone). */
+  stepper?: boolean;
 }) {
   const id = useId();
   const [text, setText] = useState(scaledToInput(value, scale));
@@ -68,6 +70,11 @@ export function NumberInput({ value, onChange, scale = 0, label, hint, suffix, d
   }, [value]);
   return (
     <Field label={label} hint={hint} error={error} htmlFor={id}>
+      <div className={stepper ? 'stepper' : undefined}>
+      {stepper && (
+        <button type="button" className="stepper-btn" disabled={disabled || !value} aria-label={`Меньше: ${label}`}
+          onClick={() => { const next = value && value > 1 ? value - 1 : null; setError(null); setText(scaledToInput(next, scale)); onChange(next); }}>−</button>
+      )}
       <div className="input-suffix">
         <input
           id={id} inputMode={scale ? 'decimal' : 'numeric'} autoComplete="off" value={text} disabled={disabled}
@@ -85,12 +92,19 @@ export function NumberInput({ value, onChange, scale = 0, label, hint, suffix, d
         />
         {suffix && <span className="suffix">{suffix}</span>}
       </div>
+      {stepper && (
+        <button type="button" className="stepper-btn" disabled={disabled} aria-label={`Больше: ${label}`}
+          onClick={() => { const next = (value ?? 0) + 1; setError(null); setText(scaledToInput(next, scale)); onChange(next); }}>+</button>
+      )}
+      </div>
     </Field>
   );
 }
 
-export function Modal({ title, onClose, children, footer, wide }: {
+export function Modal({ title, onClose, children, footer, wide, full }: {
   title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean;
+  /** Almost the whole screen: an expanded chart. */
+  full?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -109,7 +123,7 @@ export function Modal({ title, onClose, children, footer, wide }: {
   }, [onClose]);
   return (
     <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`modal${wide ? ' modal-wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId} ref={ref} tabIndex={-1}>
+      <div className={`modal${wide ? ' modal-wide' : ''}${full ? ' modal-full' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId} ref={ref} tabIndex={-1}>
         <header className="modal-head">
           <h2 id={titleId}>{title}</h2>
           <button type="button" className="modal-close" onClick={onClose} aria-label="Закрыть">×</button>

@@ -6,6 +6,7 @@ import type { DayView, HistoryEvent, Report } from '../../shared/types';
 import { api, errorText } from '../api';
 import { useSession } from '../session';
 import { History } from './History';
+import { ReportPhotos } from './ReportPhotos';
 import { Banner, Confirm, Modal, StatusBadge } from './ui';
 
 /** One-line summary of a report's totals, shared by the queue, registry and dialogs. */
@@ -37,7 +38,17 @@ export const monthTitle = (date: string) => `${MONTHS[Number(date.slice(5, 7)) -
 /** Day for daily reports, month for the monthly accounting report. */
 export const reportPeriod = (dept: Dept, date: string) => (dept === 'accounting' ? monthTitle(date) : formatDateLong(date));
 
+/** A report's content as the reviewer sees it, with its document photos. */
 export function ReportBody({ report }: { report: Report }) {
+  return (
+    <>
+      <ReportLines report={report} />
+      <ReportPhotos photos={report.photos ?? []} editable={false} />
+    </>
+  );
+}
+
+function ReportLines({ report }: { report: Report }) {
   if (report.noActivity) return <p className="muted">{NO_ACTIVITY[report.dept]}</p>;
   if (report.dept === 'accounting') {
     return (

@@ -153,6 +153,28 @@ export interface Report {
   salesLines: SalesLine[];
   accountingLines: AccountingLine[];
   totals: ReportTotals;
+  /** Photos of documents (invoices, delivery notes) attached to this report. */
+  photos: ReportPhoto[];
+}
+
+export interface ReportPhoto {
+  id: string;
+  size: number;
+  createdAt: string;
+}
+
+/** "Кто не сдал отчёт": how far each daily department got for one date. */
+export interface DayStatus {
+  date: string;
+  depts: Array<{
+    dept: Dept;
+    status: 'missing' | 'draft' | 'submitted' | 'returned' | 'approved';
+    noActivity: boolean;
+    author: string | null;
+    updatedAt: string | null;
+    /** Active people who enter this department's report. */
+    responsible: string[];
+  }>;
 }
 
 /** What the daily form needs for one department and date. */

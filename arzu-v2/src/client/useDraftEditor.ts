@@ -246,5 +246,18 @@ export function useDraftEditor(userId: string, dept: Dept, date: string) {
     return () => { window.removeEventListener('online', retry); clearInterval(interval); };
   }, [flush]);
 
-  return { day, draft, sync, conflictWith, message, edit, flush, submit, keepMine, takeServer, startCorrection, discardCorrection, reload: load };
+  /** Saves the draft now, even if nothing was typed yet, and returns the report's id (null when offline). */
+  const ensureSaved = useCallback(async (): Promise<string | null> => {
+    const current = draftRef.current;
+    if (!current) return null;
+    if (current.reportId && !current.dirty) return current.reportId;
+    if (!current.dirty) put({ ...current, dirty: true });
+    await flush();
+    return draftRef.current?.reportId ?? null;
+  }, [flush, put]);
+
+  return {
+    day, draft, sync, conflictWith, message, edit, flush, submit, keepMine, takeServer, startCorrection, discardCorrection, reload: load,
+    ensureSaved,
+  };
 }

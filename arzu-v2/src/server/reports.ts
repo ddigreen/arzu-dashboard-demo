@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { DEPT_LABEL, can, canReadReports, deptsWith, type Dept, DEPTS, isAdmin, isCompanyReviewer } from '../shared/depts';
+import { DAILY_DEPTS, DEPT_LABEL, can, canReadReports, deptsWith, type Dept, DEPTS, isAdmin, isCompanyReviewer } from '../shared/depts';
 import { MIN_DATE, isIsoDate } from '../shared/dates';
 import { NumberError, formatCount, formatGramsAsKg, formatMgAsKg, formatTiyn, piecesFor, weightMgFor } from '../shared/numbers';
 import {
@@ -7,8 +7,8 @@ import {
   productionProblems, salesProblems, warehouseProblems,
 } from '../shared/schemas';
 import type {
-  AccountingData, AccountingLine, CashOperation, DayView, DraftData, FinanceData, HistoryEvent, ProductionData, ProductionLine, Report, ReportStatus,
-  ReportSummary, ReportTotals, SalesData, SalesLine, WarehouseData, WarehouseLine,
+  AccountingData, AccountingLine, CashOperation, DayStatus, DayView, DraftData, FinanceData, HistoryEvent, ProductionData, ProductionLine, Report,
+  ReportPhoto, ReportStatus, ReportSummary, ReportTotals, SalesData, SalesLine, WarehouseData, WarehouseLine,
 } from '../shared/types';
 import { getArticles } from './accounting';
 import { getItems } from './catalog';
@@ -75,12 +75,13 @@ async function hydrate(db: D1Database, rows: ReportRow[]): Promise<Report[]> {
   if (!rows.length) return [];
   const ids = rows.map(r => r.id);
   const marks = ids.map(() => '?').join(', ');
-  const [lines, ops, whLines, saleLines, accLines] = await db.batch([
+  const [lines, ops, whLines, saleLines, accLines, photos] = await db.batch([
     db.prepare(`SELECT * FROM production_lines WHERE report_id IN (${marks}) ORDER BY position`).bind(...ids),
     db.prepare(`SELECT * FROM cash_operations WHERE report_id IN (${marks}) ORDER BY position`).bind(...ids),
     db.prepare(`SELECT * FROM warehouse_lines WHERE report_id IN (${marks}) ORDER BY position`).bind(...ids),
     db.prepare(`SELECT * FROM sales_lines WHERE report_id IN (${marks}) ORDER BY position`).bind(...ids),
     db.prepare(`SELECT * FROM accounting_lines WHERE report_id IN (${marks}) ORDER BY position`).bind(...ids),
+    db.prepare(`SELECT id, report_id, size, created_at FROM report_photos WHERE report_id IN (${marks}) ORDER BY position`).bind(...ids),
   ]);
   const productLine = (l: Record<string, unknown>): ProductionLine => ({
     id: l.id as string, itemId: l.item_id as string, itemName: l.item_name as string,
@@ -108,6 +109,9 @@ async function hydrate(db: D1Database, rows: ReportRow[]): Promise<Report[]> {
   const salesBy = group(saleLines.results as Array<Record<string, unknown>>, (l): SalesLine => ({
     ...productLine(l), amountTiyn: (l.amount_tiyn as number | null) ?? null, customer: (l.customer as string | null) ?? null,
   }));
+  const photosBy = group(photos.results as Array<Record<string, unknown>>, (p): ReportPhoto => ({
+    id: p.id as string, size: p.size as number, createdAt: p.created_at as string,
+  }));
   const opsBy = new Map<string, CashOperation[]>();
   for (const o of ops.results as Array<Record<string, unknown>>) {
     const list = opsBy.get(o.report_id as string) ?? [];
@@ -133,6 +137,7 @@ async function hydrate(db: D1Database, rows: ReportRow[]): Promise<Report[]> {
       submittedByName: r.submitted_by_name, submittedAt: r.submitted_at, reviewedByName: r.reviewed_by_name,
       reviewedAt: r.reviewed_at, updatedAt: r.updated_at, lines: reportLines, operations, warehouseLines, salesLines,
       accountingLines, totals: totalsOf(reportLines, operations, warehouseLines, salesLines, accountingLines),
+      photos: photosBy.get(r.id) ?? [],
     };
   });
 }
@@ -162,6 +167,46 @@ function assertDate(date: string, today: string, dept?: Dept) {
   if (date > today) throw badRequest('Нельзя заполнять отчёт за будущую дату.');
   // The monthly accounting report is keyed by the first day of its month.
   if (dept === 'accounting' && !date.endsWith('-01')) throw badRequest('Отчёт бухгалтерии составляется за месяц: дата — первое число.');
+}
+
+/** The latest report before `date` (approved first on that day): the source for "как в прошлый раз". */
+export async function previousReport(db: D1Database, user: SessionUser, dept: string, date: string): Promise<Report | null> {
+  assertDept(dept);
+  if (!canReadReports(user.grants, dept)) throw forbidden();
+  if (!isIsoDate(date)) throw badRequest('Некорректная дата.');
+  const row = await db.prepare(
+    `${REPORT_SELECT} WHERE r.dept = ? AND r.date < ? AND r.status IN ('draft', 'submitted', 'returned', 'approved') AND r.no_activity = 0
+     ORDER BY r.date DESC, CASE r.status WHEN 'approved' THEN 0 ELSE 1 END LIMIT 1`,
+  ).bind(dept, date).first<ReportRow>();
+  return row ? (await hydrate(db, [row]))[0] : null;
+}
+
+/** "Кто не сдал отчёт": each daily department this reviewer checks, for one date. */
+export async function dayStatus(db: D1Database, user: SessionUser, date: string): Promise<DayStatus> {
+  if (!isIsoDate(date)) throw badRequest('Некорректная дата.');
+  const depts = DAILY_DEPTS.filter(d => can(user.grants, 'review', d));
+  if (!depts.length) throw forbidden();
+  const marks = depts.map(() => '?').join(', ');
+  const [reports, people] = await db.batch([
+    db.prepare(`SELECT r.dept, r.status, r.no_activity, r.updated_at, u.name AS author FROM reports r LEFT JOIN users u ON u.id = r.created_by
+      WHERE r.date = ? AND r.dept IN (${marks}) AND r.status IN ('draft', 'submitted', 'returned', 'approved')`).bind(date, ...depts),
+    db.prepare(`SELECT g.dept, u.name FROM grants g JOIN users u ON u.id = g.user_id
+      WHERE g.permission = 'enter' AND u.status = 'active' AND g.dept IN (${marks}) ORDER BY u.name`).bind(...depts),
+  ]);
+  const rows = reports.results as Array<{ dept: Dept; status: ReportStatus; no_activity: number; updated_at: string; author: string | null }>;
+  const names = people.results as Array<{ dept: Dept; name: string }>;
+  return {
+    date,
+    depts: depts.map(dept => {
+      // Approved wins; an open correction next to it does not make the day "not submitted".
+      const mine = rows.filter(r => r.dept === dept);
+      const r = mine.find(x => x.status === 'approved') ?? mine[0] ?? null;
+      return {
+        dept, status: r ? r.status as DayStatus['depts'][number]['status'] : 'missing', noActivity: r?.no_activity === 1,
+        author: r?.author ?? null, updatedAt: r?.updated_at ?? null, responsible: names.filter(n => n.dept === dept).map(n => n.name),
+      };
+    }),
+  };
 }
 
 export async function getDay(db: D1Database, user: SessionUser, dept: string, date: string, today: string): Promise<DayView> {
@@ -558,6 +603,9 @@ export async function startCorrection(
           mg_per_piece, weight_mg, amount_tiyn, customer, created_by)
           SELECT ?, id, position, item_id, item_name, item_variant, unit, pieces_per_unit, qty, pieces, mg_per_piece, weight_mg,
           amount_tiyn, customer, created_by FROM sales_lines WHERE report_id = ?`).bind(id, approved.id),
+      db.prepare(`INSERT INTO report_photos (id, report_id, position, mime, data, size, created_by, created_at)
+          SELECT 'ph_' || lower(hex(randomblob(16))), ?, position, mime, data, size, created_by, created_at
+          FROM report_photos WHERE report_id = ?`).bind(id, approved.id),
       eventStatement(db, user, 'report', historyKey(dept, date), 'Начато исправление подтверждённого отчёта', body.reason),
     ]);
   } catch (error) {
