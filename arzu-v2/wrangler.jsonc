@@ -15,6 +15,8 @@
       "database_name": "arzu-v2",
       // Production database in the owner's Cloudflare account (region EEUR).
       "database_id": "fbb7448b-5c27-4147-9e0b-81b1634259a4",
+      // Local development keeps its own test database (wrangler dev / --local / tests).
+      "preview_database_id": "00000000-0000-4000-8000-000000000000",
       "migrations_dir": "migrations"
     }
   ],
