@@ -8,6 +8,7 @@ import { COLORS, Chart, tone } from '../components/Chart';
 import { useTheme } from '../theme';
 import { DayDialog, monthTitle } from '../components/ReportView';
 import { Icon } from '../components/Icon';
+import { PlanCard } from '../components/PlanCard';
 import { Banner, Help, Modal, Segmented, Skeleton } from '../components/ui';
 import { navigate } from '../router';
 import { useSession } from '../session';
@@ -369,6 +370,7 @@ export function OverviewPage() {
                 sub={[p.planFactPct !== null ? `${pct(p.planFactPct)} плана` : '', p.weightKnownMg ? formatMgAsKg(p.weightKnownMg) : ''].filter(Boolean).join(' · ')}
                 note={p.coverage.approved < p.coverage.expected ? <CoverageNote c={p.coverage} dept="Производство" /> : undefined} />
             )}
+            {p && <PlanCard onChanged={() => void load()} />}
             {sl && (
               <KeyStat label="Выручка" value={tiyn(sl.revenueTiyn)} delta={change(sl.revenueTiyn, prev?.sales?.revenueTiyn, sl.coverage, prev?.sales?.coverage)}
                 sub={sl.soldPieces !== null ? `продано ${formatCount(sl.soldPieces)} шт.` : undefined} />

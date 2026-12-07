@@ -15,3 +15,7 @@ seed/.seed-local.sql
 
 # Production secrets (AUTH_PEPPER of the Cloudflare site)
 /.prod-secrets.local
+
+# Product photos from arzu.com.kz (the company's own pictures; the repository is public) and the SQL made from them
+/seed/arzu-photos/
+/arzu-catalog*.sql

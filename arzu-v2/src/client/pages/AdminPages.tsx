@@ -4,13 +4,14 @@ import {
 } from '../../shared/depts';
 import { formatDateLong } from '../../shared/dates';
 import { formatCount, formatGramsAsKg, formatMgAsKg, formatTiyn, parseMoneyToTiyn } from '../../shared/numbers';
-import type { AccessLink, CashOpening, Item, PlanEntry, UserRecord } from '../../shared/types';
+import type { AccessLink, CashOpening, Item, UserRecord } from '../../shared/types';
 import { api, errorText } from '../api';
 import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { ItemDialog } from '../components/ItemDialog';
+import { ItemThumb } from '../components/ItemThumb';
 import { itemLabel } from '../components/ProductionForm';
-import { Banner, Empty, Field, Help, Modal, NumberInput, Segmented, Skeleton } from '../components/ui';
+import { Banner, Empty, Field, Help, Modal, Segmented, Skeleton } from '../components/ui';
 import {
   ROLE_OPTIONS, type RoleKind, SCOPES, grantsFor, has, roleLabel, roleOf, scopeLabel,
 } from '../roles';
@@ -76,7 +77,7 @@ export function CatalogPage() {
               {shown.map(i => (
                 <tr key={i.id} tabIndex={manager ? 0 : -1} onClick={() => manager && setEditing(i)}
                   onKeyDown={e => { if (manager && e.key === 'Enter') setEditing(i); }}>
-                  <td>{itemLabel(i)}</td>
+                  <td><span className="person"><ItemThumb item={i} />{itemLabel(i)}</span></td>
                   <td>{i.sku ?? '—'}</td>
                   {kind === 'finished' ? (
                     <>
@@ -93,7 +94,7 @@ export function CatalogPage() {
       )}
       {editing && (
         <ItemDialog item={editing === 'new' ? null : editing} kind={kind} canChooseKind={manager} canArchive={manager}
-          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} />
+          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} onPhotoChanged={() => void load()} />
       )}
     </div>
   );
@@ -369,30 +370,21 @@ export function UsersPage() {
 
 export function SettingsPage() {
   const { me, today } = useSession();
-  const [plans, setPlans] = useState<PlanEntry[]>([]);
   const [openings, setOpenings] = useState<CashOpening[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
-  const [planFrom, setPlanFrom] = useState(today);
-  const [planValue, setPlanValue] = useState<number | null>(null);
   const [openDate, setOpenDate] = useState(today);
   const [openAmount, setOpenAmount] = useState('');
-  const mayPlan = isAdmin(me.grants) || isCompanyReviewer(me.grants);
-  const mayOpening = mayPlan || can(me.grants, 'review', 'finance');
+  const mayOpening = isAdmin(me.grants) || isCompanyReviewer(me.grants) || can(me.grants, 'review', 'finance');
 
-  const apply = (s: { plans: PlanEntry[]; openings: CashOpening[] }) => { setPlans(s.plans); setOpenings(s.openings); };
-  useEffect(() => { api.get<{ plans: PlanEntry[]; openings: CashOpening[] }>('/settings').then(apply, e => setError(errorText(e))); }, []);
+  useEffect(() => { api.get<{ openings: CashOpening[] }>('/settings').then(s => setOpenings(s.openings), e => setError(errorText(e))); }, []);
 
-  async function savePlan() {
-    setError(null); setOk(null);
-    try { apply(await api.put('/settings/plan', { effectiveFrom: planFrom, dailyPieces: planValue })); setOk('План сохранён.'); } catch (e) { setError(errorText(e)); }
-  }
   async function saveOpening() {
     setError(null); setOk(null);
     try {
       const amount = parseMoneyToTiyn(openAmount);
       if (amount === null) throw new Error('Укажите сумму остатка.');
-      apply(await api.put('/settings/opening', { date: openDate, amountTiyn: amount }));
+      setOpenings((await api.put<{ openings: CashOpening[] }>('/settings/opening', { date: openDate, amountTiyn: amount })).openings);
       setOk('Начальный остаток сохранён.');
     } catch (e) { setError(errorText(e)); }
   }
@@ -401,30 +393,14 @@ export function SettingsPage() {
     <div className="page page-narrow">
       <header className="page-head"><div>
         <div className="title-row"><h1>Настройки</h1><Help>
-          <p><strong>План выпуска</strong> — сколько штук в день должен выпускать цех. На «Обзоре» план показан пунктиром, а выпуск сравнивается с ним.</p>
           <p><strong>Начальный остаток денег</strong> — сколько денег было на начало выбранного дня. От него считается остаток по ежедневным отчётам финансов.</p>
           <p>Новое значение действует с указанной даты, прошлые дни считаются по прежнему.</p>
+          <p><strong>План выпуска</strong> задаётся на «Обзоре», в карточке «План выпуска» рядом с выпуском.</p>
         </Help></div>
-        <p className="muted">План выпуска и начальный остаток денег — с датой начала действия.</p>
+        <p className="muted">Начальный остаток денег. План выпуска — на «Обзоре».</p>
       </div></header>
       {error && <Banner tone="error">{error}</Banner>}
       {ok && <Banner tone="ok">{ok}</Banner>}
-      {mayPlan && (
-        <section className="card">
-          <h3>План выпуска, шт. в день</h3>
-          <p className="muted small">Новый план действует с выбранной даты. Прошлые периоды считаются по плану, который действовал тогда.</p>
-          <div className="row-3 align-end">
-            <Field label="Действует с" htmlFor="plan-from"><input id="plan-from" type="date" value={planFrom} onChange={e => setPlanFrom(e.target.value)} /></Field>
-            <NumberInput label="Штук в день" value={planValue} onChange={setPlanValue} hint="Пусто — без плана" />
-            <button type="button" className="btn btn-primary" onClick={() => void savePlan()}>Сохранить</button>
-          </div>
-          {plans.length > 0 && (
-            <ul className="plain-list">
-              {plans.map(p => <li key={p.effectiveFrom}>с {formatDateLong(p.effectiveFrom)}: <strong>{p.dailyPieces === null ? 'без плана' : `${formatCount(p.dailyPieces)} шт./день`}</strong> <span className="muted small">· {p.setByName}</span></li>)}
-            </ul>
-          )}
-        </section>
-      )}
       {mayOpening && (
         <section className="card">
           <h3>Начальный остаток денег</h3>
@@ -441,7 +417,7 @@ export function SettingsPage() {
           )}
         </section>
       )}
-      {!mayPlan && !mayOpening && <Empty title="Нет доступных настроек" />}
+      {!mayOpening && <Empty title="Нет доступных настроек" />}
     </div>
   );
 }

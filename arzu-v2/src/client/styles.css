@@ -611,3 +611,17 @@ tr.table-click { cursor: pointer; }
   .table-cards .num { white-space: normal; }
   .table-click.table-cards tbody tr:hover, .table-cards tr.table-click:hover { background: var(--hover); }
 }
+
+/* ---- overview: production plan card ---- */
+.plan-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.plan-head .btn { margin: -0.3rem -0.4rem -0.3rem 0; }
+.key-unit { font-size: 0.9rem; font-weight: 600; color: var(--muted); }
+.plan-card-empty { border-color: var(--gold-line); background: var(--gold-50); }
+.plan-card-empty .btn { justify-self: start; margin-top: 0.35rem; }
+
+/* ---- catalog: product photos ---- */
+.item-thumb { display: inline-grid; place-items: center; flex: none; border-radius: 8px; object-fit: contain; padding: 2px; background: #fff; border: 1px solid var(--line); }
+.item-thumb-empty { background: var(--sunken); color: var(--muted); }
+.item-thumb-empty .icon { width: 45%; height: 45%; }
+.item-photo { display: flex; gap: 0.9rem; align-items: center; padding: 0.75rem; border: 1px solid var(--line); border-radius: 9px; }
+.item-photo-side { display: grid; gap: 0.4rem; min-width: 0; }

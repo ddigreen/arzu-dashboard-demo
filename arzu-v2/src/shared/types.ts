@@ -36,6 +36,8 @@ export interface Item {
   status: 'active' | 'archived';
   version: number;
   units: ItemUnit[];
+  /** When the photo was last changed (also the cache key of its URL); null — no photo. */
+  photo: string | null;
 }
 
 /** Line as stored: inputs plus the snapshot taken when the line was added. */

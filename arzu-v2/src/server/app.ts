@@ -14,7 +14,7 @@ import {
 import { assignees, createTask, listTasks, setTaskStatus, updateTask } from './tasks';
 import { canReadReports } from '../shared/depts';
 import { authenticate, login, logout } from './auth';
-import { createItem, listItems, updateItem } from './catalog';
+import { createItem, deleteItemPhoto, listItems, loadItemPhoto, saveItemPhoto, updateItem } from './catalog';
 import { type AppEnv, ApiError, badRequest, forbidden, notFound } from './core';
 import { listSettings, metrics, setOpening, setPlan, stockBefore } from './metrics';
 import {
@@ -116,6 +116,13 @@ app.get('/pulse', async c => c.json(await pulse(c.env.DB, c.get('user'))));
 app.get('/items', async c => c.json(await listItems(c.env.DB, c.get('user'), c.req.query('archived') === '1')));
 app.post('/items', async c => c.json(await createItem(c.env.DB, c.get('user'), await body(c, itemBodySchema)), 201));
 app.put('/items/:id', async c => c.json(await updateItem(c.env.DB, c.get('user'), c.req.param('id'), await body(c, itemUpdateSchema))));
+// Product photo: ?v= in the URL changes with every new photo, so it may be cached for long.
+app.put('/items/:id/photo', async c => c.json(await saveItemPhoto(c.env.DB, c.get('user'), c.req.param('id'), await c.req.arrayBuffer())));
+app.delete('/items/:id/photo', async c => c.json(await deleteItemPhoto(c.env.DB, c.get('user'), c.req.param('id'))));
+app.get('/items/:id/photo', async c => {
+  const { mime, bytes } = await loadItemPhoto(c.env.DB, c.get('user'), c.req.param('id'));
+  return new Response(bytes.slice().buffer, { headers: { 'Content-Type': mime, 'Cache-Control': 'private, max-age=31536000, immutable' } });
+});
 
 // ---- daily reports ----
 app.get('/days/:dept/:date', async c =>

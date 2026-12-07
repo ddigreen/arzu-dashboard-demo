@@ -2,14 +2,18 @@ import type { z } from 'zod';
 import { can, isAdmin, isCompanyReviewer } from '../shared/depts';
 import type { itemBodySchema, itemUpdateSchema } from '../shared/schemas';
 import type { Item, ItemUnit } from '../shared/types';
+import { sniffImage } from './profile';
 import {
   type SessionUser, badRequest, conflict, eventStatement, forbidden, guard, isGuardFailure, isUniqueFailure, newId, notFound, nowIso,
 } from './core';
 
 interface ItemRow {
   id: string; kind: 'finished' | 'material'; name: string; variant: string | null; sku: string | null;
-  mg_per_piece: number | null; min_stock_g: number | null; status: 'active' | 'archived'; version: number;
+  mg_per_piece: number | null; min_stock_g: number | null; status: 'active' | 'archived'; version: number; photo_at: string | null;
 }
+
+const ITEM_COLUMNS = 'items.*, (SELECT updated_at FROM item_photos WHERE item_id = items.id) AS photo_at';
+export const ITEM_PHOTO_MAX_BYTES = 400_000;
 
 const manager = (u: SessionUser) => isAdmin(u.grants) || isCompanyReviewer(u.grants);
 
@@ -36,6 +40,7 @@ function withUnits(rows: ItemRow[], units: Array<ItemUnit & { item_id: string }>
     id: r.id, kind: r.kind, name: r.name, variant: r.variant, sku: r.sku, mgPerPiece: r.mg_per_piece,
     minStockG: r.kind === 'material' ? r.min_stock_g : null, status: r.status, version: r.version,
     units: (byItem.get(r.id) ?? []).sort((a, b) => a.piecesPerUnit - b.piecesPerUnit),
+    photo: r.photo_at ?? null,
   }));
 }
 
@@ -45,7 +50,7 @@ export async function listItems(db: D1Database, user: SessionUser, includeArchiv
   const showArchived = includeArchived && manager(user);
   const marks = kinds.map(() => '?').join(', ');
   const [items, units] = await db.batch([
-    db.prepare(`SELECT * FROM items WHERE kind IN (${marks}) ${showArchived ? '' : "AND status = 'active'"} ORDER BY name, variant`)
+    db.prepare(`SELECT ${ITEM_COLUMNS} FROM items WHERE kind IN (${marks}) ${showArchived ? '' : "AND status = 'active'"} ORDER BY name, variant`)
       .bind(...kinds),
     db.prepare('SELECT item_id, unit, pieces_per_unit AS piecesPerUnit FROM item_units'),
   ]);
@@ -57,7 +62,7 @@ export async function getItems(db: D1Database, ids: string[]): Promise<Map<strin
   const unique = [...new Set(ids)];
   const marks = unique.map(() => '?').join(', ');
   const [items, units] = await db.batch([
-    db.prepare(`SELECT * FROM items WHERE id IN (${marks})`).bind(...unique),
+    db.prepare(`SELECT ${ITEM_COLUMNS} FROM items WHERE id IN (${marks})`).bind(...unique),
     db.prepare(`SELECT item_id, unit, pieces_per_unit AS piecesPerUnit FROM item_units WHERE item_id IN (${marks})`).bind(...unique),
   ]);
   const list = withUnits(items.results as unknown as ItemRow[], units.results as unknown as Array<ItemUnit & { item_id: string }>);
@@ -122,4 +127,45 @@ export async function updateItem(db: D1Database, user: SessionUser, id: string, 
     throw error;
   }
   return (await getItems(db, [id])).get(id)!;
+}
+
+// ---- product photo ----
+
+/** Managers set the photo; everyone who sees the item's group sees it. */
+export async function saveItemPhoto(db: D1Database, user: SessionUser, id: string, body: ArrayBuffer): Promise<Item> {
+  if (!manager(user)) throw forbidden('Фото позиции меняют руководитель и администратор.');
+  const item = (await getItems(db, [id])).get(id);
+  if (!item) throw notFound('Позиция не найдена.');
+  const bytes = new Uint8Array(body);
+  if (!bytes.length) throw badRequest('Выберите фото.');
+  if (bytes.length > ITEM_PHOTO_MAX_BYTES) throw badRequest('Фото слишком большое.');
+  const mime = sniffImage(bytes);
+  if (!mime) throw badRequest('Подходят только фото в формате JPEG, PNG или WebP.');
+  await db.batch([
+    db.prepare(`INSERT INTO item_photos (item_id, mime, data, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(item_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at`)
+      .bind(id, mime, body, nowIso()),
+    eventStatement(db, user, 'item', id, item.photo ? 'Фото позиции заменено' : 'Фото позиции добавлено', label(item)),
+  ]);
+  return (await getItems(db, [id])).get(id)!;
+}
+
+export async function deleteItemPhoto(db: D1Database, user: SessionUser, id: string): Promise<Item> {
+  if (!manager(user)) throw forbidden('Фото позиции меняют руководитель и администратор.');
+  const item = (await getItems(db, [id])).get(id);
+  if (!item) throw notFound('Позиция не найдена.');
+  if (item.photo) {
+    await db.batch([
+      db.prepare('DELETE FROM item_photos WHERE item_id = ?').bind(id),
+      eventStatement(db, user, 'item', id, 'Фото позиции удалено', label(item)),
+    ]);
+  }
+  return (await getItems(db, [id])).get(id)!;
+}
+
+export async function loadItemPhoto(db: D1Database, user: SessionUser, id: string): Promise<{ mime: string; bytes: Uint8Array }> {
+  const row = await db.prepare(`SELECT p.mime, p.data, i.kind FROM item_photos p JOIN items i ON i.id = p.item_id WHERE p.item_id = ?`)
+    .bind(id).first<{ mime: string; data: ArrayBuffer | number[]; kind: 'finished' | 'material' }>();
+  if (!row || !visibleKinds(user).includes(row.kind)) throw notFound('Фото нет.');
+  return { mime: row.mime, bytes: row.data instanceof ArrayBuffer ? new Uint8Array(row.data) : Uint8Array.from(row.data) };
 }

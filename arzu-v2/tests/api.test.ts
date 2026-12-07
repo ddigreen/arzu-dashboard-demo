@@ -752,3 +752,34 @@ describe('accounting', () => {
     expect((await t.director.get(`/accounting/receivables?asOf=${today}`)).status).toBe(200);
   });
 });
+
+describe('product photos in the catalog', () => {
+  const jpeg = (size = 2500) => { const b = new Uint8Array(size); b.set([0xff, 0xd8, 0xff, 0xe0]); return b; };
+
+  it('managers set the photo; people who see the product see it; others do not', async () => {
+    const t = await team();
+    const item = await product(t.director);
+    // Staff may add items but not change shared ones, photos included.
+    expect((await t.worker.send('PUT', `/items/${item.id}/photo`, jpeg(), 'image/jpeg')).status).toBe(403);
+    expect((await t.director.send('PUT', `/items/${item.id}/photo`, new TextEncoder().encode('<svg/>'), 'image/svg+xml')).status).toBe(400);
+    expect((await t.director.send('PUT', `/items/${item.id}/photo`, jpeg(500_000), 'image/jpeg')).status).toBe(400);
+    const saved = await t.director.send('PUT', `/items/${item.id}/photo`, jpeg(), 'image/jpeg');
+    expect(saved.status).toBe(200);
+    expect(saved.body.photo).toEqual(expect.any(String));
+    expect(saved.body.version).toBe(item.version); // a photo does not conflict with editing the fields
+
+    const listed = ((await t.worker.get('/items')).body as Array<{ id: string; photo: string | null }>).find(i => i.id === item.id);
+    expect(listed?.photo).toBe(saved.body.photo);
+    const photo = await t.worker.raw(`/items/${item.id}/photo?v=${encodeURIComponent(saved.body.photo)}`);
+    expect(photo.status).toBe(200);
+    expect(photo.headers.get('content-type')).toBe('image/jpeg');
+    expect((await photo.arrayBuffer()).byteLength).toBe(2500);
+    expect((await t.finance.raw(`/items/${item.id}/photo`)).status).toBe(404); // finance does not see finished goods
+    expect((await h.anonymous().raw(`/items/${item.id}/photo`)).status).toBe(401);
+
+    const removed = await t.admin.send('DELETE', `/items/${item.id}/photo`, '', 'application/json');
+    expect(removed.status).toBe(200);
+    expect(removed.body.photo).toBeNull();
+    expect((await t.worker.raw(`/items/${item.id}/photo`)).status).toBe(404);
+  });
+});

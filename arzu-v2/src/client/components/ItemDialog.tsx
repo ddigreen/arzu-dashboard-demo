@@ -2,14 +2,19 @@ import { useState } from 'react';
 import { INPUT_UNITS, formatMgAsKg, piecesFor, weightMgFor } from '../../shared/numbers';
 import type { Item } from '../../shared/types';
 import { api, errorText } from '../api';
+import { shrinkImage } from '../images';
+import { Icon } from './Icon';
+import { ItemThumb } from './ItemThumb';
 import { Banner, Field, Modal, NumberInput, Segmented } from './ui';
 
 interface UnitRow { unit: string; piecesPerUnit: number | null }
 
 /** Create or edit a catalog item: name, variant, weight of one piece, packaging units. */
-export function ItemDialog({ item, kind, canChooseKind, canArchive, onClose, onSaved }: {
+export function ItemDialog({ item, kind, canChooseKind, canArchive, onClose, onSaved, onPhotoChanged }: {
   item: Item | null; kind: 'finished' | 'material'; canChooseKind: boolean; canArchive: boolean;
   onClose: () => void; onSaved: (item: Item) => void;
+  /** The photo is saved at once, apart from the other fields. */
+  onPhotoChanged?: () => void;
 }) {
   const [itemKind, setItemKind] = useState<'finished' | 'material'>(item?.kind ?? kind);
   const [name, setName] = useState(item?.name ?? '');
@@ -118,6 +123,7 @@ export function ItemDialog({ item, kind, canChooseKind, canArchive, onClose, onS
         {exampleText && <p className="example">{exampleText}</p>}
       </fieldset>
       </>)}
+      {item && canArchive && <ItemPhoto item={item} onChanged={onPhotoChanged} />}
       {item && canArchive && (
         <label className="check">
           <input type="checkbox" checked={status === 'archived'} onChange={e => setStatus(e.target.checked ? 'archived' : 'active')} />
@@ -127,5 +133,45 @@ export function ItemDialog({ item, kind, canChooseKind, canArchive, onClose, onS
       {item && <p className="muted small">Изменения не пересчитывают уже внесённые строки: в них сохранены прежние название{material ? '' : ', упаковка и масса'}.</p>}
       {error && <Banner tone="error">{error}</Banner>}
     </Modal>
+  );
+}
+
+/** Product photo of an existing item: uploaded right away, resized on the phone to 600 px. */
+function ItemPhoto({ item, onChanged }: { item: Item; onChanged?: () => void }) {
+  const [photo, setPhoto] = useState(item.photo);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const shown = { id: item.id, photo };
+  return (
+    <div className="item-photo">
+      <ItemThumb item={shown} size={88} />
+      <div className="item-photo-side">
+        <span className="field-label">Фото упаковки</span>
+        <div className="btn-row">
+          <label className={`btn btn-small${busy ? ' btn-disabled' : ''}`}>
+            <Icon name="upload" />{busy ? 'Загружаем…' : photo ? 'Сменить фото' : 'Загрузить фото'}
+            <input type="file" accept="image/*" className="sr-only" disabled={busy} onChange={async e => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              setBusy(true); setError(null);
+              try {
+                const saved = await api.upload<Item>(`/items/${item.id}/photo`, await shrinkImage(file, 600, { quality: 0.82 }));
+                setPhoto(saved.photo); onChanged?.();
+              } catch (err) { setError(errorText(err)); }
+              setBusy(false);
+            }} />
+          </label>
+          {photo && (
+            <button type="button" className="btn btn-small btn-ghost" disabled={busy} onClick={async () => {
+              setBusy(true); setError(null);
+              try { const saved = await api.del<Item>(`/items/${item.id}/photo`); setPhoto(saved.photo); onChanged?.(); } catch (err) { setError(errorText(err)); }
+              setBusy(false);
+            }}>Убрать</button>
+          )}
+        </div>
+        {error && <Banner tone="error">{error}</Banner>}
+      </div>
+    </div>
   );
 }
