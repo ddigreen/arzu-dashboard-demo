@@ -6,6 +6,7 @@ import { Avatar } from './components/Avatar';
 import { Icon, type IconName } from './components/Icon';
 import { Banner, Skeleton } from './components/ui';
 import { reloadOnce } from './lazyLoad';
+import { LoadErrorBoundary } from './components/LoadError';
 import { CatalogPage, SettingsPage, UsersPage } from './pages/AdminPages';
 import { ProfilePage } from './pages/ProfilePage';
 import { ReportPage } from './pages/ReportPage';
@@ -258,16 +259,18 @@ export function App() {
             </div>
           </header>
           <main className="content">
-            {current === 'profile' && <ProfilePage onLogout={() => void logout()} />}
-            {current === 'report' && <ReportPage />}
-            {current === 'overview' && <Suspense fallback={<Skeleton kind="overview" />}><OverviewPage /></Suspense>}
-            {current === 'review' && <ReviewPage />}
-            {current === 'tasks' && <TasksPage />}
-            {current === 'registry' && <RegistryPage />}
-            {current === 'accounting' && <Suspense fallback={<Skeleton kind="list" />}><AccountingPage /></Suspense>}
-            {current === 'catalog' && <CatalogPage />}
-            {current === 'users' && <UsersPage />}
-            {current === 'settings' && <SettingsPage />}
+            <LoadErrorBoundary key={current}>
+              {current === 'profile' && <ProfilePage onLogout={() => void logout()} />}
+              {current === 'report' && <ReportPage />}
+              {current === 'overview' && <Suspense fallback={<Skeleton kind="overview" />}><OverviewPage /></Suspense>}
+              {current === 'review' && <ReviewPage />}
+              {current === 'tasks' && <TasksPage />}
+              {current === 'registry' && <RegistryPage />}
+              {current === 'accounting' && <Suspense fallback={<Skeleton kind="list" />}><AccountingPage /></Suspense>}
+              {current === 'catalog' && <CatalogPage />}
+              {current === 'users' && <UsersPage />}
+              {current === 'settings' && <SettingsPage />}
+            </LoadErrorBoundary>
           </main>
         </div>
       </div>

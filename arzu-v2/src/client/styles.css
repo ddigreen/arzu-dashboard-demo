@@ -551,6 +551,9 @@ a.btn { text-decoration: none; }
 .day-status-assign { display: inline-flex; align-items: center; gap: 0.3rem; justify-self: start; margin: -0.25rem 0 0.4rem; font-size: 0.8rem; font-weight: 600; color: var(--blue); text-decoration: none; }
 .day-status-assign:hover { text-decoration: underline; }
 .day-status-assign .icon { width: 14px; height: 14px; }
+/* «Страница не загрузилась»: shown instead of an empty page, with «Обновить». */
+.load-error { display: grid; gap: 0.6rem; justify-items: start; max-width: 560px; margin: 8vh auto 0; }
+.load-error h2 { font-size: 1.15rem; }
 /* «Кто вносит данные»: one line above the charts; the list of departments opens on demand. */
 .staff-hint { position: relative; padding: 0; border-color: var(--gold-line); }
 .staff-hint summary { list-style: none; display: flex; align-items: center; gap: 0.75rem; padding: 0.7rem 3.4rem 0.7rem var(--pad); cursor: pointer; border-radius: var(--radius); }
