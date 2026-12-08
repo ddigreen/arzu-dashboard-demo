@@ -4,7 +4,7 @@ import { addDays, formatDateShort } from '../../shared/dates';
 import { STATUS_LABEL, type ReportStatus, type ReportSummary } from '../../shared/types';
 import { api, errorText } from '../api';
 import { DayDialog, reportPeriod, summaryOf } from '../components/ReportView';
-import { Banner, Empty, Help, Skeleton, StatusBadge } from '../components/ui';
+import { Banner, Confirm, Empty, Help, Skeleton, StatusBadge } from '../components/ui';
 import { useSession } from '../session';
 
 export const summaryText = (r: ReportSummary): string => summaryOf(r);
@@ -16,10 +16,24 @@ export function ReviewPage() {
   const [queue, setQueue] = useState<ReportSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ dept: Dept; date: string } | null>(null);
+  const [bulk, setBulk] = useState<Dept | null>(null);
 
   const load = useCallback(async () => {
     try { setQueue(await api.get<ReportSummary[]>('/review-queue')); setError(null); } catch (e) { setError(errorText(e)); }
   }, []);
+
+  // Several days of one department at once (a month loaded from Excel): approve them in one go.
+  const groups = DEPTS.map(d => ({ dept: d, reports: (queue ?? []).filter(r => r.dept === d) })).filter(g => g.reports.length > 1);
+  const bulkReports = bulk ? (queue ?? []).filter(r => r.dept === bulk) : [];
+  async function approveAll() {
+    const failed: string[] = [];
+    for (const r of bulkReports) {
+      try { await api.post(`/reports/${r.id}/approve`, { baseVersion: r.version }); } catch (e) { failed.push(`${formatDateShort(r.date)}: ${errorText(e)}`); }
+    }
+    await load();
+    refreshPulse();
+    if (failed.length) throw new Error(`Не подтверждено ${failed.length}: ${failed.slice(0, 5).join('; ')}${failed.length > 5 ? '…' : ''}`);
+  }
   useEffect(() => { void load(); }, [load, dataVersion]);
 
   return (
@@ -39,6 +53,23 @@ export function ReviewPage() {
         <Empty icon="check" title="Всё проверено" action={<a className="btn btn-small" href="#/registry">Открыть реестр отчётов</a>}>
           Новые отчёты появятся здесь сразу после отправки.
         </Empty>
+      )}
+      {groups.length > 0 && (
+        <div className="bulk-approve">
+          {groups.map(g => (
+            <button key={g.dept} type="button" className="btn btn-small" onClick={() => setBulk(g.dept)}>
+              Подтвердить все: {DEPT_LABEL[g.dept]} ({g.reports.length})
+            </button>
+          ))}
+        </div>
+      )}
+      {bulk && bulkReports.length > 0 && (
+        <Confirm title={`Подтвердить все отчёты: ${DEPT_LABEL[bulk]}`} confirmLabel={`Подтвердить ${bulkReports.length}`}
+          text={<>
+            <p>{bulkReports.length} отч. за {formatDateShort(bulkReports[0].date)} — {formatDateShort(bulkReports.at(-1)!.date)} будут подтверждены без открытия, и их цифры сразу попадут на графики.</p>
+            <p className="muted small">Чтобы проверить отдельный день, откройте его в списке. Ошибку в подтверждённом отчёте исправляют через «Реестр» — прежняя версия останется в истории.</p>
+          </>}
+          onConfirm={approveAll} onClose={() => setBulk(null)} />
       )}
       <ul className="queue">
         {queue?.map(r => (

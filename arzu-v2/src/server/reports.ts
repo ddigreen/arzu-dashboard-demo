@@ -641,7 +641,7 @@ export async function discardCorrection(db: D1Database, user: SessionUser, id: s
 
 // ---------- lists ----------
 
-const SUMMARY_SELECT = `SELECT r.id, r.dept, r.date, r.revision_no, r.status, r.no_activity, su.name AS submitted_by_name,
+const SUMMARY_SELECT = `SELECT r.id, r.dept, r.date, r.revision_no, r.status, r.version, r.no_activity, su.name AS submitted_by_name,
   r.submitted_at, r.updated_at,
   COALESCE((SELECT SUM(pieces) FROM production_lines WHERE report_id = r.id), (SELECT SUM(pieces) FROM sales_lines WHERE report_id = r.id)) AS pieces,
   COALESCE((SELECT SUM(weight_mg) FROM production_lines WHERE report_id = r.id), (SELECT SUM(weight_mg) FROM sales_lines WHERE report_id = r.id)) AS weight_mg,
@@ -662,7 +662,7 @@ const SUMMARY_SELECT = `SELECT r.id, r.dept, r.date, r.revision_no, r.status, r.
 function toSummary(r: Record<string, unknown>): ReportSummary {
   return {
     id: r.id as string, dept: r.dept as Dept, date: r.date as string, revisionNo: r.revision_no as number,
-    status: r.status as ReportStatus, noActivity: r.no_activity === 1,
+    status: r.status as ReportStatus, version: r.version as number, noActivity: r.no_activity === 1,
     submittedByName: (r.submitted_by_name as string | null) ?? null, submittedAt: (r.submitted_at as string | null) ?? null,
     updatedAt: r.updated_at as string,
     totals: {

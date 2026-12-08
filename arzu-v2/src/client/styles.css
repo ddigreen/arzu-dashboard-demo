@@ -685,3 +685,20 @@ button.item-card:hover .item-edit, button.item-card:focus-visible .item-edit { b
   .plan-row > :nth-child(3) { grid-column: 2 / 3; }
   .plan-row-remove { grid-row: 1; grid-column: 3; }
 }
+
+/* ---- report page: Excel import; review: approve all ---- */
+.head-controls { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.bulk-approve { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.import-start { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+.import-file { display: flex; align-items: center; gap: 0.7rem; padding: 0.7rem 0.85rem; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); }
+.import-file > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.import-file > .icon { width: 1.5rem; height: 1.5rem; color: var(--blue); flex: none; }
+.import-mapping { border: 1px solid var(--line); border-radius: 9px; padding: 0.6rem 0.85rem; }
+.import-mapping[open] { display: grid; gap: 0.7rem; }
+.import-mapping summary { cursor: pointer; font-weight: 600; }
+.import-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0.6rem 0.9rem; }
+.import-field { display: grid; gap: 0.25rem; font-size: 0.875rem; font-weight: 600; color: var(--ink-2); }
+.import-field select, .import-field input { font-weight: 400; }
+.import-unknown { display: grid; gap: 0.6rem; padding: 0.75rem 0.85rem; border-radius: 9px; border: 1px solid var(--gold-line); background: var(--gold-50); }
+.import-unknown h3 { margin: 0; }
+.import-issues .plain-list { max-height: 14rem; overflow: auto; }

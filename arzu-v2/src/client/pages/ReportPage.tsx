@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { DEPT_LABEL, LIVE_DEPTS, deptsWith, type Dept } from '../../shared/depts';
 import { formatDateLong, formatDateShort } from '../../shared/dates';
 import { accountingProblems, financeProblems, productionProblems, salesProblems, warehouseProblems } from '../../shared/rules';
@@ -17,6 +17,8 @@ import { SalesForm } from '../components/SalesForm';
 import { type TaskFill, TasksPanel } from '../components/TasksPanel';
 import { WarehouseForm } from '../components/WarehouseForm';
 import { Banner, Confirm, Help, Skeleton, StatusBadge } from '../components/ui';
+import { Icon } from '../components/Icon';
+import { reloadOnce } from '../lazyLoad';
 import { cacheGet, cacheSet, newLineId } from '../offline';
 import { useSession } from '../session';
 import { type SyncState, useDraftEditor } from '../useDraftEditor';
@@ -32,11 +34,16 @@ const SYNC_TEXT: Record<SyncState, string> = {
   locked: 'Только просмотр',
 };
 
+// Reading Excel is needed only by those who import: loaded on demand.
+const ImportDialog = lazy(() => reloadOnce(() => import('../components/ImportDialog')));
+
 export function ReportPage() {
   const { me, today } = useSession();
   const depts = deptsWith(me.grants, 'enter').filter(d => LIVE_DEPTS.includes(d));
   const [dept, setDept] = useState<Dept | null>(depts[0] ?? null);
   const [date, setDate] = useState(today);
+  const [importing, setImporting] = useState(false);
+  const [reload, setReload] = useState(0);
   if (!dept) return <Banner tone="info">Вам не назначен участок для ввода отчёта. Обратитесь к администратору.</Banner>;
   return (
     <div className="page page-narrow">
@@ -50,6 +57,11 @@ export function ReportPage() {
           <p className="muted">{DEPT_LABEL[dept]} · {formatDateLong(date)}</p>
         </div>
         <div className="head-controls">
+          {(dept === 'sales' || dept === 'finance') && (
+            <button type="button" className="btn btn-small" onClick={() => setImporting(true)} title="Загрузить отчёт за день, неделю или месяц из таблицы Excel">
+              <Icon name="upload" />Загрузить из Excel
+            </button>
+          )}
           <label className="sr-only" htmlFor="report-date">Дата отчёта</label>
           <input id="report-date" type="date" value={date} max={today} min="2000-01-01"
             onChange={e => e.target.value && setDate(e.target.value > today ? today : e.target.value)} />
@@ -62,7 +74,12 @@ export function ReportPage() {
           ))}
         </nav>
       )}
-      <DayEditor key={`${dept}:${date}`} dept={dept} date={date} />
+      <DayEditor key={`${dept}:${date}:${reload}`} dept={dept} date={date} />
+      {importing && (dept === 'sales' || dept === 'finance') && (
+        <Suspense fallback={null}>
+          <ImportDialog dept={dept} onClose={() => setImporting(false)} onDone={() => setReload(r => r + 1)} />
+        </Suspense>
+      )}
     </div>
   );
 }

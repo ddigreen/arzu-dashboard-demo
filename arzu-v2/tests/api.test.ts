@@ -824,3 +824,29 @@ describe('production plan by product', () => {
     expect(total.body.plans.find((p: { effectiveFrom: string }) => p.effectiveFrom === from)).toMatchObject({ dailyPieces: 1200, lines: [] });
   });
 });
+
+describe('several days at once (loaded from Excel)', () => {
+  it('each day is saved and sent like a typed report; the director approves them from the queue by version', async () => {
+    const t = await team();
+    const sales = await h.user('sales', [{ permission: 'enter', dept: 'sales' }], 'Дана');
+    const item = await product(t.director);
+    const days = [addDays(today, -2), addDays(today, -1)];
+    for (const date of days) {
+      const d = await draft(sales, 'sales', date, {
+        noActivity: false, note: 'Загружено из Excel', lines: [{ id: 'l1', itemId: item.id, unit: 'кор.', qty: 2, amountTiyn: 100_000, customer: 'Magnum' }],
+      });
+      expect(d.status).toBe(200);
+      expect((await sales.post(`/reports/${d.body.id}/submit`, { baseVersion: d.body.version })).status).toBe(200);
+    }
+    // A day already sent cannot be overwritten by a second upload.
+    const again = await draft(sales, 'sales', days[0], { noActivity: true, note: null, lines: [] });
+    expect(again.status).toBe(409);
+
+    const queue = (await t.director.get('/review-queue')).body as Array<{ id: string; version: number; dept: string }>;
+    expect(queue.map(r => r.dept)).toEqual(['sales', 'sales']);
+    for (const r of queue) expect((await t.director.post(`/reports/${r.id}/approve`, { baseVersion: r.version })).status).toBe(200);
+    expect((await t.director.get('/review-queue')).body).toHaveLength(0);
+    const m = (await t.director.get(`/metrics?from=${days[0]}&to=${days[1]}`)).body;
+    expect(m.sales.days.map((d: { revenueTiyn: number | null }) => d.revenueTiyn)).toEqual([100_000, 100_000]);
+  });
+});

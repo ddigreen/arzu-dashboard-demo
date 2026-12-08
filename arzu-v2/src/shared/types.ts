@@ -194,6 +194,8 @@ export interface ReportSummary {
   date: string;
   revisionNo: number;
   status: ReportStatus;
+  /** For approving from the list without opening the report. */
+  version: number;
   noActivity: boolean;
   submittedByName: string | null;
   submittedAt: string | null;

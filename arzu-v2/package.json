@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "echarts": "^6.1.0",
+    "fflate": "^0.8.4",
     "hono": "^4.13.23",
     "idb-keyval": "^6.3.0",
     "react": "^19.3.1",
