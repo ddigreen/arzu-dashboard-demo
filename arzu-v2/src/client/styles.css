@@ -678,6 +678,17 @@ button.item-card:hover { border-color: var(--control-border-hover); }
 .item-edit .icon { width: 1.05rem; height: 1.05rem; }
 button.item-card:hover .item-edit, button.item-card:focus-visible .item-edit { background: var(--blue); color: #fff; border-color: var(--blue); }
 @media (max-width: 760px) { .item-edit { top: 0.9rem; right: 0.9rem; width: 2.1rem; height: 2.1rem; } }
+/* «Изменить» with a pencil at the end of each employee row; on phones it sits in the card's corner. */
+.row-actions { width: 1%; white-space: nowrap; text-align: right; }
+.row-edit { gap: 0.35rem; color: var(--blue); }
+.row-edit .icon { width: 1rem; height: 1rem; }
+@media (max-width: 700px) {
+  .table-cards tr:has(> .row-actions) { position: relative; }
+  .table-cards tr:has(> .row-actions) > td:first-child { padding-right: 3rem; }
+  .table-cards td.row-actions { position: absolute; top: 0.45rem; right: 0.6rem; width: auto; padding: 0; border: 0; }
+  .row-edit { min-height: 2.2rem; width: 2.2rem; padding: 0; justify-content: center; border-radius: 50%; }
+  .row-edit > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 
 /* ---- production plan by product ---- */
 .plan-lines { list-style: none; margin: 0.35rem 0 0; padding: 0; display: grid; gap: 0.55rem; }

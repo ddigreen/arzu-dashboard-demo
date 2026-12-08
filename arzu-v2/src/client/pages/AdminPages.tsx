@@ -382,13 +382,22 @@ export function UsersPage() {
       {users && (
         <div className="table-wrap card">
           <table className="table table-click table-cards">
-            <thead><tr><th>Имя</th><th>Логин</th><th>Роль</th><th>Вход</th></tr></thead>
+            <thead><tr><th>Имя</th><th>Логин</th><th>Роль</th><th>Вход</th><th aria-label="Изменить" /></tr></thead>
             <tbody>
               {users.map(u => (
                 <tr key={u.id} tabIndex={0} onClick={() => setEditing(u)} onKeyDown={e => { if (e.key === 'Enter') setEditing(u); }}>
                   <td><span className="person"><Avatar id={u.id} name={u.name} avatar={u.avatar} size={28} />{u.name}</span></td>
                   <td>{u.login}</td><td>{roleLabel(u.grants)}</td>
                   <td>{accessLabel(u)}{u.resetRequestedAt && <span className="text-warn"> · просит новый пароль</span>}</td>
+                  <td className="row-actions">
+                    {/* The director cannot change an administrator: that row only opens for viewing. */}
+                    {(isAdmin(me.grants) || !isAdmin(u.grants)) && (
+                      <button type="button" className="btn btn-small row-edit" title={`Изменить: ${u.name}`}
+                        onClick={e => { e.stopPropagation(); setEditing(u); }} onKeyDown={e => e.stopPropagation()}>
+                        <Icon name="pen" /><span>Изменить</span>
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
