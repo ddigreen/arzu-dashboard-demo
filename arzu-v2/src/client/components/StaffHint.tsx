@@ -31,47 +31,59 @@ export function StaffHint({ meId }: { meId: string }) {
   }, [hidden]);
   if (hidden || !users) return null;
   const rows = DEPTS.map(dept => ({ dept, people: users.filter(u => enters(u, dept)) }));
-  const open = rows.filter(r => !r.people.length).length;
-  if (!open) return null;
+  const missing = rows.filter(r => !r.people.length).map(r => DEPT_LABEL[r.dept]);
+  if (!missing.length) return null;
   const hide = () => {
     try { localStorage.setItem(key, '1'); } catch { /* private mode: hide for this visit only */ }
     setHidden(true);
   };
+  // One line by default, so the charts stay where they are; the list opens on demand.
   return (
-    <section className="card staff-hint" aria-labelledby="staff-hint-title">
-      <div className="staff-hint-head">
-        <div>
-          <h2 id="staff-hint-title">Кто вносит данные</h2>
+    <section className="card staff-hint" aria-label="Кто вносит данные">
+      <details>
+        <summary>
+          <Icon name="users" />
+          <span className="staff-hint-line">
+            <strong>Кто вносит данные</strong>
+            <span className="muted">
+              {missing.length === rows.length ? 'Сотрудники ещё не назначены ни на один участок' : `Без сотрудника: ${missing.join(', ')}`}
+            </span>
+          </span>
+          <span className="staff-hint-toggle">
+            <span className="when-closed">Назначить</span><span className="when-open">Свернуть</span><Icon name="chevron" />
+          </span>
+        </summary>
+        <div className="staff-hint-body">
           <p className="muted">
             Вы проверяете и подтверждаете отчёты, а вносят их сотрудники участков: у каждого в меню есть «Мой отчёт».
             На графики попадают только отчёты, которые вы подтвердили.
           </p>
+          <ul className="staff-hint-list">
+            {rows.map(({ dept, people }) => (
+              <li key={dept}>
+                <div className="staff-hint-dept">
+                  <span><strong>{DEPT_LABEL[dept]}</strong> <span className="muted small">· {WHAT[dept].when}</span></span>
+                  <span className="muted small">{WHAT[dept].what}</span>
+                </div>
+                {people.length ? (
+                  <span className="staff-hint-people">
+                    {people.map(u => (u.hasPassword ? u.name : `${u.name} (ещё не вошёл)`)).join(', ')}
+                  </span>
+                ) : (
+                  <a className="btn btn-small btn-primary" href={assignHref(dept)}><Icon name="plus" />Назначить</a>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p className="muted small">
+            «Назначить» откроет «Добавить сотрудника» с выбранным участком. Сайт даст ссылку: отправьте её сотруднику, пароль он придумает сам.
+            Строка исчезнет, когда на каждом участке будет сотрудник.
+          </p>
         </div>
-        <button type="button" className="icon-button" onClick={hide} aria-label="Скрыть подсказку «Кто вносит данные»" title="Скрыть">
-          <Icon name="close" />
-        </button>
-      </div>
-      <ul className="staff-hint-list">
-        {rows.map(({ dept, people }) => (
-          <li key={dept}>
-            <div className="staff-hint-dept">
-              <span><strong>{DEPT_LABEL[dept]}</strong> <span className="muted small">· {WHAT[dept].when}</span></span>
-              <span className="muted small">{WHAT[dept].what}</span>
-            </div>
-            {people.length ? (
-              <span className="staff-hint-people">
-                {people.map(u => (u.hasPassword ? u.name : `${u.name} (ещё не вошёл)`)).join(', ')}
-              </span>
-            ) : (
-              <a className="btn btn-small btn-primary" href={assignHref(dept)}><Icon name="plus" />Назначить</a>
-            )}
-          </li>
-        ))}
-      </ul>
-      <p className="muted small">
-        «Назначить» откроет «Добавить сотрудника» с выбранным участком. Сайт даст ссылку: отправьте её сотруднику, пароль он придумает сам.
-        Подсказка исчезнет, когда на каждом участке будет сотрудник.
-      </p>
+      </details>
+      <button type="button" className="icon-button staff-hint-close" onClick={hide} aria-label="Скрыть подсказку «Кто вносит данные»" title="Скрыть">
+        <Icon name="close" />
+      </button>
     </section>
   );
 }

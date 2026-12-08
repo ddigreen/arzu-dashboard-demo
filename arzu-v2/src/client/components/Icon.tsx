@@ -21,6 +21,7 @@ const PATHS = {
   copy: 'M8 8h12v12H8z M16 8V4H4v12h4',
   minus: 'M5 12h14',
   plus: 'M12 5v14 M5 12h14',
+  chevron: 'M6 9l6 6 6-6',
   trash: 'M4 7h16 M10 11v6 M14 11v6 M6 7l1 13h10l1-13 M9 7V4h6v3',
   search: 'M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14z M21 21l-5-5',
   inbox: 'M3 13h5l2 3h4l2-3h5 M5 5h14l2 8v6H3v-6l2-8z',
