@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  DAILY_DEPTS, DEPT_LABEL, PERMISSION_LABEL, can, isAdmin, isCompanyReviewer, type Dept, type Grant, type Permission, type Scope,
+  DAILY_DEPTS, DEPT_LABEL, DEPTS, PERMISSION_LABEL, can, isAdmin, isCompanyReviewer, type Dept, type Grant, type Permission, type Scope,
 } from '../../shared/depts';
 import { formatDateLong } from '../../shared/dates';
 import { formatCount, formatGramsAsKg, formatMgAsKg, formatTiyn, parseMoneyToTiyn } from '../../shared/numbers';
@@ -15,6 +15,7 @@ import { Banner, Empty, Field, Help, Modal, Segmented, Skeleton } from '../compo
 import {
   ROLE_OPTIONS, type RoleKind, SCOPES, grantsFor, has, roleLabel, roleOf, roleShort, scopeLabel,
 } from '../roles';
+import { clearHashParams, hashParam } from '../router';
 import { useSession } from '../session';
 
 // ---------------- catalog ----------------
@@ -173,13 +174,21 @@ function AccessLinkBox({ link }: { link: AccessLink }) {
   );
 }
 
-function UserDialog({ user, onClose, onSaved }: { user: UserRecord | null; onClose: () => void; onSaved: () => void }) {
+/** The role a new employee starts with when «Назначить» on the overview chose the department. */
+function presetRole(dept: Dept | null): { kind: RoleKind; dept: Dept } {
+  if (dept === 'accounting') return { kind: 'accountant', dept: 'production' };
+  return dept && DAILY_DEPTS.includes(dept) ? { kind: 'staff', dept } : roleOf([]);
+}
+
+function UserDialog({ user, presetDept = null, onClose, onSaved }: {
+  user: UserRecord | null; presetDept?: Dept | null; onClose: () => void; onSaved: () => void;
+}) {
   const { me } = useSession();
   const actorIsAdmin = isAdmin(me.grants);
   // The director manages everyone except administrators and cannot change their own role.
   const locked = !!user && !actorIsAdmin && isAdmin(user.grants);
   const selfLocked = !!user && user.id === me.id && !actorIsAdmin;
-  const initial = roleOf(user?.grants ?? []);
+  const initial = user ? roleOf(user.grants) : presetRole(presetDept);
   const [name, setName] = useState(user?.name ?? '');
   const [login, setLogin] = useState(user?.login ?? '');
   const [password, setPassword] = useState('');
@@ -322,8 +331,23 @@ export function UsersPage() {
   const [users, setUsers] = useState<UserRecord[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<UserRecord | 'new' | null>(null);
+  const [presetDept, setPresetDept] = useState<Dept | null>(null);
   const load = useCallback(async () => {
     try { setUsers(await api.get<UserRecord[]>('/users')); setError(null); } catch (e) { setError(errorText(e)); }
+  }, []);
+  // «Назначить» on the overview links to `#/users?new=<участок>`: open «Добавить сотрудника» for it.
+  useEffect(() => {
+    const check = () => {
+      const dept = hashParam('new');
+      if (!dept) return;
+      clearHashParams();
+      if (!(DEPTS as readonly string[]).includes(dept)) return;
+      setPresetDept(dept as Dept);
+      setEditing('new');
+    };
+    check();
+    window.addEventListener('hashchange', check);
+    return () => window.removeEventListener('hashchange', check);
   }, []);
   // A new "Забыли пароль?" request (seen by the pulse) reloads the list.
   useEffect(() => { void load(); }, [load, openRequests]);
@@ -342,7 +366,7 @@ export function UsersPage() {
           </Help></div>
           <p className="muted">Кто что вводит, проверяет и видит. Новому сотруднику отправьте ссылку — пароль он придумает сам.</p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => setEditing('new')}>Добавить сотрудника</button>
+        <button type="button" className="btn btn-primary" onClick={() => { setPresetDept(null); setEditing('new'); }}>Добавить сотрудника</button>
       </header>
       {error && <Banner tone="error">{error}</Banner>}
       {asking.length > 0 && (
@@ -371,7 +395,8 @@ export function UsersPage() {
           </table>
         </div>
       )}
-      {editing && <UserDialog user={editing === 'new' ? null : editing} onClose={() => { setEditing(null); void load(); refreshPulse(); }}
+      {editing && <UserDialog user={editing === 'new' ? null : editing} presetDept={editing === 'new' ? presetDept : null}
+        onClose={() => { setEditing(null); void load(); refreshPulse(); }}
         onSaved={() => { setEditing(null); void load(); refreshPulse(); }} />}
     </div>
   );

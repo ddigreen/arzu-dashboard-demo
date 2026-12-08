@@ -12,6 +12,18 @@ export function navigate(route: Route) {
   window.location.hash = '/' + route;
 }
 
+/** A value after `?` inside the hash, e.g. `new` in `#/users?new=sales`. */
+export function hashParam(name: string): string | null {
+  const query = window.location.hash.split('?')[1];
+  return query ? new URLSearchParams(query).get(name) : null;
+}
+
+/** Drops the `?…` part of the hash without a new history step, so a reload does not repeat it. */
+export function clearHashParams() {
+  const base = window.location.hash.split('?')[0];
+  history.replaceState(history.state, '', window.location.pathname + window.location.search + base);
+}
+
 /** `#/welcome/<token>`: the one-time link a new employee gets to choose a password. */
 const parseWelcome = (): string | null => /^#\/welcome\/([a-f0-9]{64})$/.exec(window.location.hash)?.[1] ?? null;
 

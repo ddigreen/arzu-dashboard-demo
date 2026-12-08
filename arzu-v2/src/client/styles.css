@@ -548,6 +548,23 @@ a.btn { text-decoration: none; }
 .day-status li button:hover { background: var(--hover); }
 .day-status-dept { font-weight: 600; }
 .day-status-who { grid-column: 1 / -1; font-size: 0.8rem; color: var(--muted); }
+.day-status-assign { display: inline-flex; align-items: center; gap: 0.3rem; justify-self: start; margin: -0.25rem 0 0.4rem; font-size: 0.8rem; font-weight: 600; color: var(--blue); text-decoration: none; }
+.day-status-assign:hover { text-decoration: underline; }
+.day-status-assign .icon { width: 14px; height: 14px; }
+/* «Кто вносит данные»: the director's first step while departments have nobody assigned. */
+.staff-hint { display: grid; gap: 0.6rem; border-color: var(--gold-line); }
+.staff-hint-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
+.staff-hint-head h2 { font-size: 1.05rem; margin-bottom: 0.2rem; }
+.staff-hint-head p { max-width: 70ch; }
+.staff-hint-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.staff-hint-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.55rem 0; border-top: 1px solid var(--line); }
+.staff-hint-dept { display: grid; gap: 0.1rem; min-width: 0; }
+.staff-hint-people { font-size: 0.85rem; font-weight: 600; text-align: right; }
+.staff-hint-list .btn { flex: none; }
+@media (max-width: 560px) {
+  .staff-hint-list li { flex-direction: column; align-items: flex-start; gap: 0.4rem; }
+  .staff-hint-people { text-align: left; }
+}
 .badge.day-approved { background: var(--blue-50); color: var(--blue-dark); }
 .badge.day-submitted { background: var(--gold-50); color: var(--gold-ink); }
 .badge.day-returned, .badge.day-missing { background: var(--red-50); color: var(--red); }

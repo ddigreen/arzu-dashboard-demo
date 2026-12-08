@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
-import { DAILY_DEPTS, DEPT_LABEL, can, type Dept } from '../../shared/depts';
+import { DAILY_DEPTS, DEPT_LABEL, can, isAdmin, isCompanyReviewer, type Dept } from '../../shared/depts';
 import { addDays, formatDateLong, formatDateShort } from '../../shared/dates';
 import { formatCount, formatGramsAsKg, formatMgAsKg, formatTiyn } from '../../shared/numbers';
 import type { Coverage, DayStatus, Metrics, PnlMonth, Task } from '../../shared/types';
@@ -9,6 +9,7 @@ import { useTheme } from '../theme';
 import { DayDialog, monthTitle } from '../components/ReportView';
 import { Icon } from '../components/Icon';
 import { PlanCard } from '../components/PlanCard';
+import { StaffHint, assignHref } from '../components/StaffHint';
 import { Banner, Help, Modal, Segmented, Skeleton } from '../components/ui';
 import { navigate } from '../router';
 import { useSession } from '../session';
@@ -79,7 +80,9 @@ const STATUS_TEXT: Record<DayStatus['depts'][number]['status'], string> = {
 };
 
 /** "Кто не сдал отчёт": today's (or yesterday's) state of every department this person checks. */
-function DayStatusCard({ today, refresh, onOpen }: { today: string; refresh: number; onOpen: (dept: Dept, date: string) => void }) {
+function DayStatusCard({ today, refresh, mayAssign, onOpen }: {
+  today: string; refresh: number; mayAssign: boolean; onOpen: (dept: Dept, date: string) => void;
+}) {
   const [which, setWhich] = useState<'today' | 'yesterday'>('today');
   const date = which === 'today' ? today : addDays(today, -1);
   const [st, setSt] = useState<DayStatus | null>(null);
@@ -107,6 +110,9 @@ function DayStatusCard({ today, refresh, onOpen }: { today: string; refresh: num
                 </span>
               )}
             </button>
+            {mayAssign && !d.responsible.length && (
+              <a className="day-status-assign" href={assignHref(d.dept)}><Icon name="plus" />Назначить сотрудника</a>
+            )}
           </li>
         ))}
       </ul>
@@ -119,6 +125,7 @@ type ChartKey = 'production' | 'finance' | 'sales' | 'warehouse';
 export function OverviewPage() {
   const { me, today, dataVersion, queue } = useSession();
   const reviewsDays = DAILY_DEPTS.some(d => can(me.grants, 'review', d));
+  const managesStaff = isAdmin(me.grants) || isCompanyReviewer(me.grants);
   const [expanded, setExpanded] = useState<ChartKey | null>(null);
   const closeExpanded = useCallback(() => setExpanded(null), []);
   const theme = useTheme();
@@ -328,6 +335,8 @@ export function OverviewPage() {
         )}
       </header>
 
+      {managesStaff && <StaffHint meId={me.id} />}
+
       <div className="filters period">
         <div className="period-dates" role="group" aria-label="Период">
           <label htmlFor="period-from">с</label>
@@ -387,7 +396,7 @@ export function OverviewPage() {
                 <span>Ждут проверки</span><strong>{queue}</strong>
               </button>
             )}
-            {reviewsDays && <DayStatusCard today={today} refresh={dataVersion} onOpen={(dept, date) => setOpen({ dept, date })} />}
+            {reviewsDays && <DayStatusCard today={today} refresh={dataVersion} mayAssign={managesStaff} onOpen={(dept, date) => setOpen({ dept, date })} />}
           </aside>
         </div>
       )}
