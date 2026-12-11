@@ -8,8 +8,11 @@ const parse = (): Route | null => {
   return (ROUTES as string[]).includes(name) ? (name as Route) : null;
 };
 
-export function navigate(route: Route) {
-  window.location.hash = '/' + route;
+export function navigate(route: Route, replace = false) {
+  if (replace) {
+    history.replaceState(history.state, '', window.location.pathname + window.location.search + '#/' + route);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  } else window.location.hash = '/' + route;
 }
 
 /** A value after `?` inside the hash, e.g. `new` in `#/users?new=sales`. */

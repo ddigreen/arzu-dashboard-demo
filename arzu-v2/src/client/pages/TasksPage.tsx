@@ -152,7 +152,7 @@ export function TasksPage() {
   ];
 
   return (
-    <div className="page page-narrow">
+    <div className="page page-narrow" data-guide="tasks-list">
       <header className="page-head">
         <div>
           <div className="title-row"><h1>Задания</h1><Help>

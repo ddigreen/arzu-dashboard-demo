@@ -46,7 +46,7 @@ export function SalesForm({ data, onChange, items, saved, readOnly, onNewItem, p
   const t = salesTotals(data, saved, items);
 
   return (
-    <div className="form-stack">
+    <div className="form-stack" data-guide="report-fields">
       <label className="check check-large">
         <input type="checkbox" checked={data.noActivity} disabled={readOnly} onChange={e => set({ noActivity: e.target.checked })} />
         Продаж сегодня не было

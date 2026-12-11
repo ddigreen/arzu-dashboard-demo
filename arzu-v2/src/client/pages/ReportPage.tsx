@@ -56,7 +56,7 @@ export function ReportPage() {
           </Help></div>
           <p className="muted">{DEPT_LABEL[dept]} · {formatDateLong(date)}</p>
         </div>
-        <div className="head-controls">
+        <div className="head-controls" data-guide="report-date">
           {(dept === 'sales' || dept === 'finance') && (
             <button type="button" className="btn btn-small" onClick={() => setImporting(true)} title="Загрузить отчёт за день, неделю или месяц из таблицы Excel">
               <Icon name="upload" />Загрузить из Excel
@@ -203,7 +203,7 @@ export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
 
   return (
     <>
-      <div className="status-line">
+      <div className="status-line" data-guide="report-status">
         {status ? <StatusBadge status={status} /> : <span className="badge">Новый</span>}
         {correction && <span className="badge badge-correction">Исправление №{open.revisionNo - 1}</span>}
         <span className={`sync${sync === 'saved' && !open && !approved ? '' : ` sync-${sync}`}`} aria-live="polite">
@@ -285,7 +285,7 @@ export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
       {historyItems && historyItems.length > 0 && <History events={historyItems} />}
 
       {!readOnly && sync !== 'conflict' && (
-        <div className="action-bar">
+        <div className="action-bar" data-guide="report-submit">
           <div className="action-bar-inner">
             {correction && (
               <button type="button" className="btn btn-ghost" onClick={() => setAskDiscard(true)}>Отменить исправление</button>

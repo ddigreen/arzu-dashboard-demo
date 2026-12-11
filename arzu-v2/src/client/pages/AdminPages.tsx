@@ -42,7 +42,7 @@ export function CatalogPage() {
 
   return (
     <div className="page">
-      <header className="page-head">
+      <header className="page-head" data-guide="catalog-head">
         <div>
           <div className="title-row"><h1>Номенклатура</h1><Help>
             <p><strong>Готовая продукция</strong> — то, что выпускает цех и продаёт отдел продаж. Укажите упаковку (сколько штук в коробке или мешке) и массу одной штуки: тогда выпуск считается и в штуках, и в килограммах.</p>
@@ -53,7 +53,7 @@ export function CatalogPage() {
         </div>
         {mayCreate && <button type="button" className="btn btn-primary" onClick={() => setEditing('new')}>Добавить позицию</button>}
       </header>
-      <div className="filters">
+      <div className="filters" data-guide="catalog-filters">
         <Segmented label="Группа" value={kind} onChange={setKind}
           options={[{ value: 'finished', label: 'Готовая продукция' }, { value: 'material', label: 'Сырьё и материалы' }]} />
         <input type="search" placeholder="Поиск" aria-label="Поиск по названию" value={query} onChange={e => setQuery(e.target.value)} />
@@ -356,7 +356,7 @@ export function UsersPage() {
 
   return (
     <div className="page">
-      <header className="page-head">
+      <header className="page-head" data-guide="users-head">
         <div>
           <div className="title-row"><h1>Сотрудники</h1><Help>
             <p>Каждый сотрудник входит под своим логином — так видно, кто какой отчёт ввёл.</p>
@@ -380,7 +380,7 @@ export function UsersPage() {
       )}
       {!users && !error && <Skeleton kind="list" />}
       {users && (
-        <div className="table-wrap card">
+        <div className="table-wrap card" data-guide="users-list">
           <table className="table table-click table-cards">
             <thead><tr><th>Имя</th><th>Логин</th><th>Роль</th><th>Вход</th><th aria-label="Изменить" /></tr></thead>
             <tbody>
@@ -436,7 +436,7 @@ export function SettingsPage() {
 
   return (
     <div className="page page-narrow">
-      <header className="page-head"><div>
+      <header className="page-head" data-guide="settings-head"><div>
         <div className="title-row"><h1>Настройки</h1><Help>
           <p><strong>Начальный остаток денег</strong> — сколько денег было на начало выбранного дня. От него считается остаток по ежедневным отчётам финансов.</p>
           <p>Новое значение действует с указанной даты, прошлые дни считаются по прежнему.</p>

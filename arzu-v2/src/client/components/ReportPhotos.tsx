@@ -24,7 +24,7 @@ export function ReportPhotos({ photos, editable, ensureReport, onChanged }: {
   if (!editable && !photos.length) return null;
 
   return (
-    <section className="card photos">
+    <section className="card photos" data-guide="report-documents">
       <div className="card-head">
         <h3>Фото документов</h3>
         {editable && photos.length < MAX_PHOTOS && (

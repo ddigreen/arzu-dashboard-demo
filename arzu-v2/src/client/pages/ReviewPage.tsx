@@ -38,7 +38,7 @@ export function ReviewPage() {
 
   return (
     <div className="page page-narrow">
-      <header className="page-head">
+      <header className="page-head" data-guide="review-queue">
         <div>
           <div className="title-row"><h1>Проверка отчётов</h1><Help>
             <p>Здесь отчёты, которые сотрудники отправили на проверку. Откройте отчёт и проверьте цифры.</p>
@@ -116,7 +116,7 @@ export function RegistryPage() {
         </Help></div>
         <p className="muted">Каждый отчёт с историей изменений.</p>
       </div></header>
-      <div className="filters filters-wrap">
+      <div className="filters filters-wrap" data-guide="registry-filters">
         <label>С <input type="date" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
         <label>По <input type="date" value={to} min={from} max={today} onChange={e => e.target.value && setTo(e.target.value)} /></label>
         {depts.length > 1 && (

@@ -30,7 +30,7 @@ export function FinanceForm({ data, onChange, readOnly, articles = [], parties =
   const t = financeTotals(data);
 
   return (
-    <div className="form-stack">
+    <div className="form-stack" data-guide="report-fields">
       <label className="check check-large">
         <input type="checkbox" checked={data.noActivity} disabled={readOnly} onChange={e => set({ noActivity: e.target.checked })} />
         Движений денег сегодня не было

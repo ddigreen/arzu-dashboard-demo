@@ -377,7 +377,7 @@ export function AccountingPage() {
           <p className="muted">Управленческий учёт: только подтверждённые руководителем отчёты.</p>
         </div>
       </header>
-      <nav className="tabs" aria-label="Разделы бухгалтерии">
+      <nav className="tabs" aria-label="Разделы бухгалтерии" data-guide="accounting-tabs">
         {tabs.map(t => <button key={t.value} type="button" className={t.value === tab ? 'active' : ''} aria-current={t.value === tab} onClick={() => setTab(t.value)}>{t.label}</button>)}
       </nav>
       {tab === 'pnl' && <PnlTab />}

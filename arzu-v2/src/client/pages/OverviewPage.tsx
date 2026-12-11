@@ -337,7 +337,7 @@ export function OverviewPage() {
 
       {managesStaff && <StaffHint meId={me.id} />}
 
-      <div className="filters period">
+      <div className="filters period" data-guide="overview-period">
         <div className="period-dates" role="group" aria-label="Период">
           <label htmlFor="period-from">с</label>
           <input id="period-from" type="date" value={range.from} max={today} onChange={e => setFrom(e.target.value)} />
@@ -355,7 +355,7 @@ export function OverviewPage() {
 
       {metrics && (
         <div className="overview-top">
-          <div className="chart-grid">
+          <div className="chart-grid" data-guide="overview-charts">
             {charts.map(c => (
               <section key={c.key} className="card chart-tile">
                 <div className="tile-head">
@@ -372,7 +372,7 @@ export function OverviewPage() {
             ))}
             {charts.length === 0 && <p className="muted chart-empty">Графики появятся, когда в периоде будет больше одного дня.</p>}
           </div>
-          <aside className="key-side" aria-label="Главные показатели">
+          <aside className="key-side" aria-label="Главные показатели" data-guide="overview-metrics">
             {p && (
               <KeyStat label="Выпуск" value={p.produced === null ? '—' : `${formatCount(p.produced)} шт.`}
                 delta={change(p.produced, prev?.production?.produced, p.coverage, prev?.production?.coverage)}

@@ -39,7 +39,7 @@ export function WarehouseForm({ data, onChange, materials, saved, stock, stockAs
   const t = warehouseTotals(data);
 
   return (
-    <div className="form-stack">
+    <div className="form-stack" data-guide="report-fields">
       <label className="check check-large">
         <input type="checkbox" checked={data.noActivity} disabled={readOnly} onChange={e => set({ noActivity: e.target.checked })} />
         Движений сырья сегодня не было

@@ -1,5 +1,6 @@
 // Line icons, the same set as ARZU v17 (24×24, drawn with the current text colour).
 const PATHS = {
+  help: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20 M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4 M12 17h.01',
   pen: 'M4 20h4L20 8l-4-4L4 16v4 M14 6l4 4',
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   check: 'M12 2l9 4v6c0 6-9 10-9 10S3 18 3 12V6l9-4z M8 12l3 3 5-6',

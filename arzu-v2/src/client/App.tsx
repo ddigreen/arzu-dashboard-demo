@@ -3,6 +3,7 @@ import { DEPTS, LIVE_DEPTS, can, canReadReports, deptsWith, isAdmin, isCompanyRe
 import type { Me, Pulse } from '../shared/types';
 import { ApiError, api, errorText } from './api';
 import { Avatar } from './components/Avatar';
+import { GuidedTour } from './components/GuidedTour';
 import { Icon, type IconName } from './components/Icon';
 import { Banner, Skeleton } from './components/ui';
 import { reloadOnce } from './lazyLoad';
@@ -17,6 +18,7 @@ import { type Route, navigate, useRoute, useWelcomeToken } from './router';
 import { roleShort } from './roles';
 import { SessionContext, type SessionValue } from './session';
 import { setTheme, useTheme } from './theme';
+import { guideStorageKey } from './tourGeometry';
 
 const PULSE_MS = 20_000;
 const NARROW = '(max-width: 1100px)'; // below this the menu is a drawer behind ☰ (same as styles.css)
@@ -116,6 +118,9 @@ export function App() {
   const [pulse, setPulse] = useState<Pulse>({ queue: 0, changedAt: null, requests: 0 });
   const [dataVersion, setDataVersion] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [guideRequest, setGuideRequest] = useState(0);
+  const [guideNotice, setGuideNotice] = useState<string | null>(null);
+  const guideNavigate = useCallback((next: Route) => navigate(next, true), []);
   const narrow = useNarrow();
   const lastChange = useRef<string | null>(null);
   const route = useRoute();
@@ -136,7 +141,7 @@ export function App() {
         }
         setState('ready');
       });
-    const onUnauthorized = () => { setMe(null); localStorage.removeItem('arzu:last-me'); };
+    const onUnauthorized = () => { setMe(null); setGuideRequest(0); setGuideNotice(null); localStorage.removeItem('arzu:last-me'); };
     window.addEventListener('arzu:unauthorized', onUnauthorized);
     return () => window.removeEventListener('arzu:unauthorized', onUnauthorized);
   }, []);
@@ -190,7 +195,7 @@ export function App() {
     [me, today, dataVersion, pulse.queue, pulse.requests, refreshPulse],
   );
 
-  const signedIn = (user: Me, t: string) => { setMe(user); setToday(t); localStorage.setItem('arzu:last-me', JSON.stringify({ user, today: t })); };
+  const signedIn = (user: Me, t: string) => { setGuideRequest(0); setGuideNotice(null); setMe(user); setToday(t); localStorage.setItem('arzu:last-me', JSON.stringify({ user, today: t })); };
   // A one-time link opens its own page, signed in or not: setting the password signs that person in.
   if (welcomeOpen) {
     return <WelcomePage token={welcomeToken} onDone={(user, t) => { signedIn(user, t); setState('ready'); setWelcomeUsed(true); }} />;
@@ -205,18 +210,20 @@ export function App() {
   const logout = async () => {
     try { await api.post('/auth/logout'); } catch { /* ignore */ }
     localStorage.removeItem('arzu:last-me');
+    setGuideRequest(0);
+    setGuideNotice(null);
     setMe(null);
   };
   const badge = (r: Route) => (r === 'review' ? pulse.queue : r === 'users' ? pulse.requests : 0);
   const link = (n: NavItem) => (
-    <a key={n.route} href={`#/${n.route}`} className={`nav-link${n.route === current ? ' active' : ''}`} aria-current={n.route === current ? 'page' : undefined}>
+    <a key={n.route} href={`#/${n.route}`} data-guide={`nav-${n.route}`} className={`nav-link${n.route === current ? ' active' : ''}`} aria-current={n.route === current ? 'page' : undefined}>
       <Icon name={n.icon} />{n.label}
       {badge(n.route) > 0 && <span className="count" aria-label={n.route === 'review' ? `${badge(n.route)} на проверке` : `${badge(n.route)} просят новый пароль`}>{badge(n.route)}</span>}
     </a>
   );
   const manageItems = nav.filter(n => n.group === 'manage');
   const themeButton = (
-    <button type="button" className="icon-button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+    <button type="button" className="icon-button" data-guide="theme" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
       aria-label={theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'} title={theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'}>
       <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
     </button>
@@ -232,12 +239,15 @@ export function App() {
             <button type="button" className="icon-button sidebar-close" onClick={() => setMenuOpen(false)} aria-label="Закрыть меню"><Icon name="close" /></button>
           </div>
           <div className="workspace"><span className="company" aria-hidden="true">ТМ</span><div><strong>Та-мак</strong><small>Производственная компания</small></div></div>
-          <nav aria-label="Разделы" className="sidebar-nav">
+          <nav aria-label="Разделы" className="sidebar-nav" data-guide="navigation">
             <p className="nav-label">Рабочее пространство</p>
             {nav.filter(n => n.group === 'work').map(link)}
             {manageItems.length > 0 && <p className="nav-label nav-label-gap">Управление</p>}
             {manageItems.map(link)}
           </nav>
+          <button type="button" className="nav-link guide-sidebar-launch" onClick={() => setGuideRequest(value => value + 1)}>
+            <Icon name="help" />Знакомство с ARZU
+          </button>
           <div className="sidebar-bottom">
             <a href="#/profile" className={`profile-card${current === 'profile' ? ' active' : ''}`} title="Профиль">
               <Avatar id={me.id} name={me.name} avatar={me.avatar} size={34} />
@@ -254,11 +264,15 @@ export function App() {
             <span className="wordmark topbar-wordmark">ARZU</span>
             <div className="breadcrumb">{role}<span aria-hidden="true">/</span><strong>{title}</strong></div>
             <div className="top-actions">
+              <button type="button" className="btn btn-small guide-launch" data-guide="guide-launch" onClick={() => setGuideRequest(value => value + 1)} title="Повторить пошаговое обучение" aria-label="Пошаговое обучение">
+                <Icon name="help" /><span>Обучение</span>
+              </button>
               {themeButton}
-              <a href="#/profile" className="top-avatar" aria-label="Профиль" title="Профиль"><Avatar id={me.id} name={me.name} avatar={me.avatar} size={32} /></a>
+              <a href="#/profile" className="top-avatar" data-guide="profile" aria-label="Профиль" title="Профиль"><Avatar id={me.id} name={me.name} avatar={me.avatar} size={32} /></a>
             </div>
           </header>
           <main className="content">
+            {guideNotice && <div className="guide-notice"><Banner action={<button type="button" className="btn btn-small" onClick={() => setGuideNotice(null)}>Понятно</button>}>{guideNotice}</Banner></div>}
             <LoadErrorBoundary key={current}>
               {current === 'profile' && <ProfilePage onLogout={() => void logout()} />}
               {current === 'report' && <ReportPage />}
@@ -274,6 +288,8 @@ export function App() {
           </main>
         </div>
       </div>
+      <GuidedTour key={guideStorageKey(me)} me={me} routes={nav.map(item => item.route)} route={current} request={guideRequest}
+        menuOpen={menuOpen} narrow={narrow} onMenuChange={setMenuOpen} onNavigate={guideNavigate} onNotice={setGuideNotice} />
     </SessionContext.Provider>
   );
 }

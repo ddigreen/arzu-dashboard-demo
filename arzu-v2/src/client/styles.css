@@ -104,6 +104,7 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 body.modal-open { overflow: hidden; }
+body.guide-open { overflow: hidden; }
 h1, h2, h3 { margin: 0; line-height: 1.2; }
 h1 { font-size: 1.5rem; }
 h3 { font-size: 1.05rem; margin-bottom: 0.75rem; }
@@ -745,3 +746,56 @@ button.item-card:hover .item-edit, button.item-card:focus-visible .item-edit { b
 .import-unknown { display: grid; gap: 0.6rem; padding: 0.75rem 0.85rem; border-radius: 9px; border: 1px solid var(--gold-line); background: var(--gold-50); }
 .import-unknown h3 { margin: 0; }
 .import-issues .plain-list { max-height: 14rem; overflow: auto; }
+
+/* Guided introduction: the real block stays visible inside a smoothly moving spotlight. */
+[data-guide] { scroll-margin-block-start: 88px; }
+.sidebar [data-guide] { scroll-margin-block-start: 12px; }
+.guide-sidebar-launch { border: 0; background: none; cursor: pointer; text-align: left; margin-top: 1rem; }
+.guide-launch { white-space: nowrap; }
+.guide-notice { margin-bottom: 1rem; }
+.guide-layer { position: fixed; inset: 0; z-index: 200; isolation: isolate; pointer-events: none; animation: guide-appear 260ms ease both; }
+.guide-shield { position: absolute; inset: 0; pointer-events: auto; touch-action: none; }
+.guide-spotlight {
+  position: absolute; border-radius: 10px; outline: 2px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 0 9999px rgba(12, 17, 26, 0.62), 0 0 0 5px rgba(47, 95, 224, 0.18);
+  transition: left 320ms cubic-bezier(.22, 1, .36, 1), top 320ms cubic-bezier(.22, 1, .36, 1),
+    width 320ms cubic-bezier(.22, 1, .36, 1), height 320ms cubic-bezier(.22, 1, .36, 1);
+}
+.guide-spotlight-empty { inset: 0; outline: none; border-radius: 0; background: rgba(12, 17, 26, 0.62); box-shadow: none; }
+.guide-card {
+  position: absolute; z-index: 1; width: min(400px, calc(100vw - 32px)); max-height: calc(100dvh - 32px);
+  color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.22); pointer-events: auto;
+  transition: left 320ms cubic-bezier(.22, 1, .36, 1), top 320ms cubic-bezier(.22, 1, .36, 1), height 240ms ease;
+}
+.guide-card-inner { position: relative; padding: 1.5rem; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+.guide-close { position: absolute; right: 0.75rem; top: 0.75rem; color: var(--muted); }
+.guide-close:hover { background: var(--sunken); color: var(--ink); }
+.guide-copy { opacity: 0; transform: translateY(5px); transition: opacity 160ms ease, transform 200ms ease; }
+.guide-copy-visible { opacity: 1; transform: none; }
+.guide-copy h2 { padding-right: 2rem; font-size: 1.5rem; line-height: 1.2; margin: 0 0 1rem; outline: none; }
+.guide-copy p { font-size: 1rem; color: var(--ink-2); line-height: 1.55; }
+.guide-progress { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 1.5rem; color: var(--muted); font-size: 0.875rem; }
+.guide-progress button { color: var(--muted); border: 0; background: none; cursor: pointer; padding: 0.35rem 0; font: inherit; }
+.guide-progress button:hover { color: var(--blue); }
+.guide-buttons { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 0.8rem; }
+.guide-buttons .btn { min-height: 44px; min-width: 100px; }
+.guide-closing { animation: guide-disappear 200ms ease both; }
+@keyframes guide-appear { from { opacity: 0; } to { opacity: 1; } }
+@keyframes guide-disappear { from { opacity: 1; } to { opacity: 0; } }
+@media (max-width: 700px) {
+  .guide-card { width: calc(100vw - 24px); max-height: calc(100dvh - 24px); border-radius: 16px; }
+  .guide-card-inner { padding: 1.25rem; }
+  .guide-copy h2 { font-size: 1.3rem; margin-bottom: 0.75rem; }
+  .guide-progress { margin-top: 1rem; }
+  .guide-buttons .btn { flex: 1; }
+}
+@media (max-width: 520px) {
+  .guide-launch span { display: none; }
+  .guide-launch { width: 2.4rem; padding: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .guide-layer, .guide-closing { animation: none; }
+  .guide-spotlight, .guide-card, .guide-copy { transition: none; }
+  .guide-copy { transform: none; }
+}
