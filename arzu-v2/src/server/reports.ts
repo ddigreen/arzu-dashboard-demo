@@ -718,7 +718,7 @@ export async function history(db: D1Database, user: SessionUser, dept: string, d
 }
 
 /** Cheap change detector for polling: one row instead of the whole database. */
-export async function pulse(db: D1Database, user: SessionUser) {
+export async function pulse(db: D1Database, user: SessionUser, today: string) {
   const reviewable = deptsWith(user.grants, 'review');
   const readable = readableDepts(user);
   const queue = reviewable.length
@@ -730,5 +730,16 @@ export async function pulse(db: D1Database, user: SessionUser) {
       .bind(...readable).first<{ at: string | null }>()
     : { at: null };
   const requests = isAdmin(user.grants) || isCompanyReviewer(user.grants) ? await openRequests(db, user) : 0;
-  return { queue: queue?.n ?? 0, changedAt: changed?.at ?? null, requests };
+  const entered = DAILY_DEPTS.filter(dept => can(user.grants, 'enter', dept));
+  const rows = entered.length
+    ? (await db.prepare(`SELECT dept, status FROM reports WHERE date = ? AND dept IN (${entered.map(() => '?').join(', ')}) AND status IN ('draft', 'submitted', 'returned', 'approved')`)
+      .bind(today, ...entered).all<{ dept: Dept; status: ReportStatus }>()).results
+    : [];
+  const reminders = entered.flatMap<{ dept: Dept; status: 'missing' | 'draft' | 'returned' }>(dept => {
+    const statuses = rows.filter(row => row.dept === dept).map(row => row.status);
+    if (statuses.includes('returned')) return [{ dept, status: 'returned' as const }];
+    if (statuses.includes('submitted') || statuses.includes('approved')) return [];
+    return [{ dept, status: statuses.includes('draft') ? 'draft' as const : 'missing' as const }];
+  });
+  return { queue: queue?.n ?? 0, changedAt: changed?.at ?? null, requests, today, reminders };
 }

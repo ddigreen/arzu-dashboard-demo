@@ -110,7 +110,7 @@ app.get('/avatars/:id', async c => {
   const { mime, bytes } = await loadAvatar(c.env.DB, c.req.param('id'));
   return new Response(bytes.slice().buffer, { headers: { 'Content-Type': mime, 'Cache-Control': 'private, max-age=31536000, immutable' } });
 });
-app.get('/pulse', async c => c.json(await pulse(c.env.DB, c.get('user'))));
+app.get('/pulse', async c => c.json(await pulse(c.env.DB, c.get('user'), today(c))));
 
 // ---- catalog ----
 app.get('/items', async c => c.json(await listItems(c.env.DB, c.get('user'), c.req.query('archived') === '1')));

@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DEPTS, LIVE_DEPTS, can, canReadReports, deptsWith, isAdmin, isCompanyReviewer } from '../shared/depts';
+import { DEPTS, DEPT_LABEL, LIVE_DEPTS, can, canReadReports, deptsWith, isAdmin, isCompanyReviewer } from '../shared/depts';
 import type { Me, Pulse } from '../shared/types';
 import { ApiError, api, errorText } from './api';
 import { Avatar } from './components/Avatar';
@@ -115,7 +115,7 @@ export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [today, setToday] = useState('');
   const [state, setState] = useState<'checking' | 'ready' | 'offline-unknown'>('checking');
-  const [pulse, setPulse] = useState<Pulse>({ queue: 0, changedAt: null, requests: 0 });
+  const [pulse, setPulse] = useState<Pulse | null>(null);
   const [dataVersion, setDataVersion] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [guideRequest, setGuideRequest] = useState(0);
@@ -141,7 +141,7 @@ export function App() {
         }
         setState('ready');
       });
-    const onUnauthorized = () => { setMe(null); setGuideRequest(0); setGuideNotice(null); localStorage.removeItem('arzu:last-me'); };
+    const onUnauthorized = () => { setPulse(null); setMe(null); setGuideRequest(0); setGuideNotice(null); localStorage.removeItem('arzu:last-me'); };
     window.addEventListener('arzu:unauthorized', onUnauthorized);
     return () => window.removeEventListener('arzu:unauthorized', onUnauthorized);
   }, []);
@@ -150,9 +150,10 @@ export function App() {
     try {
       const p = await api.get<Pulse>('/pulse');
       setPulse(p);
+      setToday(p.today);
       if (lastChange.current !== null && p.changedAt !== lastChange.current) setDataVersion(v => v + 1);
       lastChange.current = p.changedAt;
-    } catch { /* offline: try again later */ }
+    } catch { setPulse(null); /* Offline status may be stale; try again later. */ }
   }, []);
 
   useEffect(() => {
@@ -184,7 +185,7 @@ export function App() {
 
   const session: SessionValue | null = useMemo(
     () => (me ? {
-      me, today, dataVersion, queue: pulse.queue, requests: pulse.requests, refreshPulse: () => void refreshPulse(),
+      me, today, dataVersion, queue: pulse?.queue ?? 0, requests: pulse?.requests ?? 0, refreshPulse: () => void refreshPulse(),
       updateMe: (patch: Partial<Me>) => setMe(m => {
         if (!m) return m;
         const next = { ...m, ...patch };
@@ -192,10 +193,10 @@ export function App() {
         return next;
       }),
     } : null),
-    [me, today, dataVersion, pulse.queue, pulse.requests, refreshPulse],
+    [me, today, dataVersion, pulse, refreshPulse],
   );
 
-  const signedIn = (user: Me, t: string) => { setGuideRequest(0); setGuideNotice(null); setMe(user); setToday(t); localStorage.setItem('arzu:last-me', JSON.stringify({ user, today: t })); };
+  const signedIn = (user: Me, t: string) => { setPulse(null); lastChange.current = null; setGuideRequest(0); setGuideNotice(null); setMe(user); setToday(t); localStorage.setItem('arzu:last-me', JSON.stringify({ user, today: t })); };
   // A one-time link opens its own page, signed in or not: setting the password signs that person in.
   if (welcomeOpen) {
     return <WelcomePage token={welcomeToken} onDone={(user, t) => { signedIn(user, t); setState('ready'); setWelcomeUsed(true); }} />;
@@ -210,15 +211,16 @@ export function App() {
   const logout = async () => {
     try { await api.post('/auth/logout'); } catch { /* ignore */ }
     localStorage.removeItem('arzu:last-me');
+    setPulse(null);
     setGuideRequest(0);
     setGuideNotice(null);
     setMe(null);
   };
-  const badge = (r: Route) => (r === 'review' ? pulse.queue : r === 'users' ? pulse.requests : 0);
+  const badge = (r: Route) => (r === 'review' ? pulse?.queue ?? 0 : r === 'users' ? pulse?.requests ?? 0 : r === 'report' ? pulse?.reminders?.length ?? 0 : 0);
   const link = (n: NavItem) => (
     <a key={n.route} href={`#/${n.route}`} data-guide={`nav-${n.route}`} className={`nav-link${n.route === current ? ' active' : ''}`} aria-current={n.route === current ? 'page' : undefined}>
       <Icon name={n.icon} />{n.label}
-      {badge(n.route) > 0 && <span className="count" aria-label={n.route === 'review' ? `${badge(n.route)} на проверке` : `${badge(n.route)} просят новый пароль`}>{badge(n.route)}</span>}
+      {badge(n.route) > 0 && <span className="count" aria-label={n.route === 'review' ? `${badge(n.route)} на проверке` : n.route === 'report' ? `Требуют внимания: ${badge(n.route)}` : `${badge(n.route)} просят новый пароль`}>{badge(n.route)}</span>}
     </a>
   );
   const manageItems = nav.filter(n => n.group === 'manage');
@@ -273,6 +275,13 @@ export function App() {
           </header>
           <main className="content">
             {guideNotice && <div className="guide-notice"><Banner action={<button type="button" className="btn btn-small" onClick={() => setGuideNotice(null)}>Понятно</button>}>{guideNotice}</Banner></div>}
+            {pulse?.reminders?.length ? <div className="report-reminder" role="status">
+              <Banner tone="warn" action={current !== 'report' ? <a className="btn btn-small" href="#/report">Открыть отчёт</a> : undefined}>
+                <strong>Отчёт за сегодня требует внимания</strong>
+                <div>{pulse.reminders.map(r => `${DEPT_LABEL[r.dept]} — ${r.status === 'returned' ? 'возвращён на исправление' : r.status === 'draft' ? 'черновик не отправлен' : 'отчёт ещё не отправлен'}`).join(' · ')}</div>
+                <small>Выберите участок и сегодняшнюю дату в разделе «Мой отчёт».</small>
+              </Banner>
+            </div> : null}
             <LoadErrorBoundary key={current}>
               {current === 'profile' && <ProfilePage onLogout={() => void logout()} />}
               {current === 'report' && <ReportPage />}

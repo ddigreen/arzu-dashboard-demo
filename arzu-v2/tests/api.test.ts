@@ -273,6 +273,29 @@ describe('faster daily reports and the day status', () => {
     expect((await t.finance.get(`/days/production/${today}/previous`)).status).toBe(403);
   });
 
+  it('reminds only employees of their own daily reports until submitted and after a return', async () => {
+    const t = await team();
+    const reminder = async (client: Client) => (await client.get('/pulse')).body.reminders;
+    expect(await reminder(t.worker)).toEqual([{ dept: 'production', status: 'missing' }]);
+    expect(await reminder(t.finance)).toEqual([{ dept: 'finance', status: 'missing' }]);
+    expect(await reminder(t.director)).toEqual([]);
+    const item = await product(t.director);
+    const d = await draft(t.worker, 'production', today, productionData(item.id, 2));
+    expect(await reminder(t.worker2)).toEqual([{ dept: 'production', status: 'draft' }]);
+    const submitted = await t.worker.post(`/reports/${d.body.id}/submit`, { baseVersion: d.body.version });
+    expect(await reminder(t.worker2)).toEqual([]);
+    expect(await reminder(t.finance)).toEqual([{ dept: 'finance', status: 'missing' }]);
+    const returned = await t.director.post(`/reports/${d.body.id}/return`, { baseVersion: submitted.body.version, reason: 'Проверьте брак' });
+    expect(await reminder(t.worker)).toEqual([{ dept: 'production', status: 'returned' }]);
+    const resubmitted = await t.worker.post(`/reports/${d.body.id}/submit`, { baseVersion: returned.body.version });
+    await t.director.post(`/reports/${d.body.id}/approve`, { baseVersion: resubmitted.body.version });
+    expect(await reminder(t.worker)).toEqual([]);
+    const correction = await t.worker.post(`/days/production/${today}/correction`, { reason: 'Уточняем количество' });
+    const corrected = await t.worker.post(`/reports/${correction.body.id}/submit`, { baseVersion: correction.body.version });
+    await t.director.post(`/reports/${correction.body.id}/return`, { baseVersion: corrected.body.version, reason: 'Уточните ещё раз' });
+    expect(await reminder(t.worker)).toEqual([{ dept: 'production', status: 'returned' }]);
+  });
+
   it('shows the director who has not submitted today, with the people responsible', async () => {
     const t = await team();
     const item = await product(t.director);

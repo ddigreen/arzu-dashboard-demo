@@ -421,6 +421,8 @@ export interface Pulse {
   changedAt: string | null;
   /** "Забыли пароль?" requests waiting for the director or the administrator. */
   requests: number;
+  today: string;
+  reminders: Array<{ dept: Dept; status: 'missing' | 'draft' | 'returned' }>;
 }
 
 // ---------------- tasks ----------------

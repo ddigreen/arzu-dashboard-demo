@@ -86,7 +86,7 @@ export function ReportPage() {
 
 /** The draft → submit editor for one department and period; also used for the monthly accounting report. */
 export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
-  const { me } = useSession();
+  const { me, refreshPulse } = useSession();
   const editor = useDraftEditor(me.id, dept, date);
   const { day, draft, sync } = editor;
   const [items, setItems] = useState<Item[]>([]);
@@ -191,7 +191,7 @@ export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
     if (p.length) return;
     setSubmitting(true);
     setSubmitError(null);
-    try { await editor.submit(); } catch (e) { setSubmitError(errorText(e)); } finally { setSubmitting(false); }
+    try { await editor.submit(); refreshPulse(); } catch (e) { setSubmitError(errorText(e)); } finally { setSubmitting(false); }
   }
 
   if (sync === 'loading' && !draft) return <Skeleton kind="form" />;

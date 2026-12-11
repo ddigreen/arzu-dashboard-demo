@@ -261,6 +261,7 @@ input[type='checkbox'] { width: 1.2rem; height: 1.2rem; min-height: 0; accent-co
 .banner-warn { background: var(--gold-50); border-color: var(--gold-line); }
 .banner-error { background: var(--red-50); border-color: var(--red-line); }
 .banner-text { flex: 1 1 260px; }
+.report-reminder { margin-bottom: 1rem; }
 
 .empty { text-align: center; padding: 2rem 1rem; background: var(--card); border: 1px dashed var(--control-border); border-radius: var(--radius); display: grid; justify-items: center; gap: 0.35rem; }
 .empty-icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: var(--blue-50); color: var(--blue); margin-bottom: 0.25rem; }
