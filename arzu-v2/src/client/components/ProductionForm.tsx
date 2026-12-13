@@ -56,7 +56,7 @@ export function productionTotals(data: ProductionData, saved: ProductionLine[], 
 
 export function ProductionForm({ data, onChange, items, saved, readOnly, onNewItem, onCopyPrevious }: {
   data: ProductionData; onChange: (d: ProductionData) => void; items: Item[]; saved: ProductionLine[]; readOnly: boolean;
-  onNewItem: (lineId: string | null) => void; onCopyPrevious: (() => void) | null;
+  onNewItem: ((lineId: string | null) => void) | null; onCopyPrevious: (() => void) | null;
 }) {
   const noteId = useId();
   const savedBy = new Map(saved.map(l => [l.id, l]));
@@ -74,12 +74,6 @@ export function ProductionForm({ data, onChange, items, saved, readOnly, onNewIt
 
   return (
     <div className="form-stack" data-guide="report-fields">
-      <label className="check check-large">
-        <input type="checkbox" checked={data.noActivity} disabled={readOnly}
-          onChange={e => set({ noActivity: e.target.checked, ...(e.target.checked ? { defectPieces: 0, rawUsedG: 0 } : {}) })} />
-        Выпуска сегодня не было
-      </label>
-
       {!data.noActivity && (
         <section className="card">
           <div className="card-head">
@@ -146,10 +140,10 @@ export function ProductionForm({ data, onChange, items, saved, readOnly, onNewIt
           {!readOnly && (
             <div className="line-actions">
               <button type="button" className="btn" onClick={addLine} disabled={!items.length}>+ Добавить строку</button>
-              <button type="button" className="btn btn-ghost" onClick={() => onNewItem(null)}>Новая позиция в справочник</button>
+              {onNewItem && <button type="button" className="btn btn-ghost" onClick={() => onNewItem(null)}>Новая позиция в справочник</button>}
             </div>
           )}
-          {!items.length && <p className="muted small">Справочник пуст. Добавьте первую позицию.</p>}
+          {!items.length && <p className="muted small">{onNewItem ? 'Справочник пуст. Добавьте первую позицию.' : 'Справочник пуст. Попросите руководителя или администратора добавить продукцию.'}</p>}
         </section>
       )}
 
@@ -177,6 +171,11 @@ export function ProductionForm({ data, onChange, items, saved, readOnly, onNewIt
           {totals.withoutWeight > 0 && <p className="muted small">Вес неизвестен для {formatCount(totals.withoutWeight)} шт. — у позиции не указана масса.</p>}
         </div>
       )}
+      <label className="check check-large">
+        <input type="checkbox" checked={data.noActivity} disabled={readOnly}
+          onChange={e => set({ noActivity: e.target.checked, ...(e.target.checked ? { defectPieces: 0, rawUsedG: 0 } : {}) })} />
+        Выпуска сегодня не было
+      </label>
     </div>
   );
 }

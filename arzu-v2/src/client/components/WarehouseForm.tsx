@@ -23,7 +23,7 @@ export function warehouseTotals(data: WarehouseData) {
  */
 export function WarehouseForm({ data, onChange, materials, saved, stock, stockAsOf, readOnly, onNewItem, onCopyPrevious = null }: {
   data: WarehouseData; onChange: (d: WarehouseData) => void; materials: Item[]; saved: WarehouseLine[];
-  stock: Map<string, MaterialStock> | null; stockAsOf: string | null; readOnly: boolean; onNewItem: () => void;
+  stock: Map<string, MaterialStock> | null; stockAsOf: string | null; readOnly: boolean; onNewItem: (() => void) | null;
   /** Same materials as the last warehouse report, all amounts left empty. */
   onCopyPrevious?: (() => void) | null;
 }) {
@@ -114,10 +114,10 @@ export function WarehouseForm({ data, onChange, materials, saved, stock, stockAs
           {!readOnly && (
             <div className="line-actions">
               <button type="button" className="btn" disabled={!free.length} onClick={() => set({ lines: [...data.lines, blank(free[0].id)] })}>+ Материал</button>
-              <button type="button" className="btn btn-ghost" onClick={onNewItem}>Новый материал в справочник</button>
+              {onNewItem && <button type="button" className="btn btn-ghost" onClick={onNewItem}>Новый материал в справочник</button>}
             </div>
           )}
-          {!materials.length && <p className="muted small">Справочник материалов пуст. Добавьте первый материал.</p>}
+          {!materials.length && <p className="muted small">{onNewItem ? 'Справочник материалов пуст. Добавьте первый материал.' : 'Справочник материалов пуст. Попросите руководителя или администратора добавить материал.'}</p>}
         </section>
       )}
 

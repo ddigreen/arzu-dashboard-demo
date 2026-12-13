@@ -37,7 +37,7 @@ export function CatalogPage() {
   }, [manager]);
   useEffect(() => { void load(); }, [load]);
 
-  const mayCreate = manager || (kind === 'finished' ? can(me.grants, 'enter', 'production') || can(me.grants, 'enter', 'sales') : can(me.grants, 'enter', 'warehouse'));
+  const mayCreate = manager;
   const shown = (items ?? []).filter(i => i.kind === kind && itemLabel(i).toLowerCase().includes(query.trim().toLowerCase()));
 
   return (

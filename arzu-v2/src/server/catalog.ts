@@ -28,13 +28,6 @@ function visibleKinds(u: SessionUser): Array<'finished' | 'material'> {
   return kinds;
 }
 
-/** Operators may add items for their own direction; editing shared items is for managers. */
-export function mayCreate(u: SessionUser, kind: 'finished' | 'material'): boolean {
-  if (manager(u)) return true;
-  if (kind === 'finished') return can(u.grants, 'enter', 'production') || can(u.grants, 'enter', 'sales');
-  return can(u.grants, 'enter', 'warehouse');
-}
-
 function withUnits(rows: ItemRow[], units: Array<ItemUnit & { item_id: string }>): Item[] {
   const byItem = new Map<string, ItemUnit[]>();
   for (const u of units) byItem.set(u.item_id, [...(byItem.get(u.item_id) ?? []), { unit: u.unit, piecesPerUnit: u.piecesPerUnit }]);
@@ -84,7 +77,7 @@ function unitsFor(input: z.infer<typeof itemBodySchema>): ItemUnit[] {
 const label = (i: { name: string; variant: string | null }) => i.variant ? `${i.name} · ${i.variant}` : i.name;
 
 export async function createItem(db: D1Database, user: SessionUser, input: z.infer<typeof itemBodySchema>): Promise<Item> {
-  if (!mayCreate(user, input.kind)) throw forbidden('Вы не можете добавлять позиции этой группы.');
+  if (!manager(user)) throw forbidden('Добавлять позиции могут руководитель и администратор.');
   const id = newId('it');
   const now = nowIso();
   const units = unitsFor(input);

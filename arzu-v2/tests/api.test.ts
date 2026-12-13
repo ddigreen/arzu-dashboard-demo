@@ -335,21 +335,36 @@ describe('permissions', () => {
     expect((await t.worker.get('/users')).status).toBe(403);
   });
 
-  it('lets operators add items only for their direction and keeps shared edits for managers', async () => {
+  it('lets managers manage the catalog while employees can only view their items', async () => {
     const t = await team();
-    const own = await product(t.worker);
+    const own = await product(t.director);
+    expect((await t.worker.post('/items', {
+      kind: 'finished', name: 'Новая продукция', variant: null, sku: null, mgPerPiece: null, units: [],
+    })).status).toBe(403);
     expect((await t.worker.post('/items', {
       kind: 'material', name: 'Мука', variant: null, sku: null, mgPerPiece: null, units: [],
+    })).status).toBe(403);
+    const warehouse = await h.user('warehouse', [{ permission: 'enter', dept: 'warehouse' }]);
+    const sales = await h.user('sales', [{ permission: 'enter', dept: 'sales' }]);
+    expect((await warehouse.post('/items', {
+      kind: 'material', name: 'Мука', variant: null, sku: null, mgPerPiece: null, units: [],
+    })).status).toBe(403);
+    expect((await sales.post('/items', {
+      kind: 'finished', name: 'Новая продукция', variant: null, sku: null, mgPerPiece: null, units: [],
     })).status).toBe(403);
     expect((await t.worker.put(`/items/${own.id}`, {
       baseVersion: 1, kind: 'finished', name: 'X', variant: null, sku: null, mgPerPiece: null, units: [], status: 'active',
     })).status).toBe(403);
+    expect((await t.worker.get('/items')).body.some((item: { id: string }) => item.id === own.id)).toBe(true);
+    expect((await t.admin.post('/items', {
+      kind: 'material', name: 'Мука', variant: null, sku: null, mgPerPiece: null, units: [],
+    })).status).toBe(201);
     expect((await t.finance.get('/items')).body).toEqual([]);
   });
 
   it('rejects reports for future dates', async () => {
     const t = await team();
-    const item = await product(t.worker);
+    const item = await product(t.director);
     const res = await draft(t.worker, 'production', addDays(today, 1), productionData(item.id, 1));
     expect(res.status).toBe(400);
   });
@@ -358,7 +373,7 @@ describe('permissions', () => {
 describe('production slice', () => {
   it('computes pieces and weight on the server and ignores client-sent totals', async () => {
     const t = await team();
-    const item = await product(t.worker);
+    const item = await product(t.director);
     const data = productionData(item.id, 5);
     (data.lines[0] as Record<string, unknown>).pieces = 999_999;
     (data.lines[0] as Record<string, unknown>).weightMg = 1;
@@ -370,7 +385,7 @@ describe('production slice', () => {
 
   it('accepts incomplete drafts but refuses to submit them', async () => {
     const t = await team();
-    const item = await product(t.worker);
+    const item = await product(t.director);
     const d = await draft(t.worker, 'production', today, productionData(item.id, null, { defectPieces: null }));
     expect(d.status).toBe(200);
     const s = await t.worker.post(`/reports/${d.body.id}/submit`, { baseVersion: d.body.version });
@@ -381,7 +396,7 @@ describe('production slice', () => {
 
   it('saves production boxes with a per-report packing count and uses the total in approved metrics', async () => {
     const t = await team();
-    const item = await t.worker.post('/items', {
+    const item = await t.director.post('/items', {
       kind: 'finished', name: 'Лапша', variant: null, sku: null, mgPerPiece: 300_000, units: [],
     });
     expect(item.status).toBe(201);
@@ -417,7 +432,7 @@ describe('production slice', () => {
 
   it('counts only approved reports, keeps snapshots after catalog edits', async () => {
     const t = await team();
-    const item = await product(t.worker);
+    const item = await product(t.director);
     const d = await draft(t.worker, 'production', today, productionData(item.id, 5));
     const s = await t.worker.post(`/reports/${d.body.id}/submit`, { baseVersion: d.body.version });
     let m = (await t.director.get(`/metrics?from=${today}&to=${today}`)).body;
@@ -442,7 +457,7 @@ describe('production slice', () => {
 
   it('shows missing days as gaps and reports coverage', async () => {
     const t = await team();
-    const item = await product(t.worker);
+    const item = await product(t.director);
     const yesterday = addDays(today, -1);
     await approvedProduction(t, yesterday, item.id, 3);
     const m = (await t.director.get(`/metrics?from=${addDays(today, -2)}&to=${today}`)).body;
@@ -454,7 +469,7 @@ describe('production slice', () => {
 describe('concurrency: per-report versions, no global revision', () => {
   it('lets different departments save at the same moment without conflicts', async () => {
     const t = await team();
-    const item = await product(t.worker);
+    const item = await product(t.director);
     const op = { id: 'op1', direction: 'in', amountTiyn: 150_000_00, purpose: 'Оплата', counterparty: 'ТОО Клиент', isOpex: false };
     const results = await Promise.all([
       draft(t.worker, 'production', today, productionData(item.id, 5)),
@@ -469,7 +484,7 @@ describe('concurrency: per-report versions, no global revision', () => {
 
   it('detects a real conflict inside one report and writes nothing partial', async () => {
     const t = await team();
-    const item = await product(t.worker);
+    const item = await product(t.director);
     const first = await draft(t.worker, 'production', today, productionData(item.id, 5));
     const v = first.body.version;
     const [a, b] = await Promise.all([
@@ -488,7 +503,7 @@ describe('concurrency: per-report versions, no global revision', () => {
 
   it('treats a retried save (lost response) as success, not a conflict', async () => {
     const t = await team();
-    const item = await product(t.worker);
+    const item = await product(t.director);
     const id = mid();
     const first = await draft(t.worker, 'production', today, productionData(item.id, 5), 0, id);
     const retry = await draft(t.worker, 'production', today, productionData(item.id, 5), 0, id);
@@ -539,7 +554,7 @@ describe('finance slice', () => {
 describe('corrections of approved reports', () => {
   it('creates a new revision, re-reviews it and supersedes the old one', async () => {
     const t = await team();
-    const item = await product(t.worker);
+    const item = await product(t.director);
     const approved = await approvedProduction(t, today, item.id, 5);
     // Approved data cannot be edited directly.
     expect((await draft(t.worker, 'production', today, productionData(item.id, 6), approved.version)).status).toBe(409);
@@ -572,7 +587,7 @@ describe('corrections of approved reports', () => {
 
   it('returns a report with a mandatory reason and lets the author fix it', async () => {
     const t = await team();
-    const item = await product(t.worker);
+    const item = await product(t.director);
     const d = await draft(t.worker, 'production', today, productionData(item.id, 5));
     const s = await t.worker.post(`/reports/${d.body.id}/submit`, { baseVersion: d.body.version });
     expect((await t.director.post(`/reports/${s.body.id}/return`, { baseVersion: s.body.version, reason: '' })).status).toBe(400);
@@ -591,7 +606,7 @@ describe('atomic guard', () => {
   it('rolls back the whole batch when a versioned update matched nothing', async () => {
     const { guard, isGuardFailure } = await import('../src/server/core');
     const t = await team();
-    const item = await product(t.worker);
+    const item = await product(t.director);
     const d = await draft(t.worker, 'production', today, productionData(item.id, 5));
     const db = h.db;
     let error: unknown = null;
@@ -630,7 +645,7 @@ describe('warehouse slice', () => {
   it('keeps a stock ledger, finds count discrepancies and compares issue with production use', async () => {
     const t = await team();
     const sklad = await h.user('sklad', [{ permission: 'enter', dept: 'warehouse' }], 'Бауыржан');
-    const created = await sklad.post('/items', { kind: 'material', name: 'Мука', variant: 'в/с', sku: null, mgPerPiece: null, minStockG: 950_000, units: [] });
+    const created = await t.director.post('/items', { kind: 'material', name: 'Мука', variant: 'в/с', sku: null, mgPerPiece: null, minStockG: 950_000, units: [] });
     expect(created.status).toBe(201);
     expect(created.body.minStockG).toBe(950_000);
     const flour = created.body.id as string;
@@ -818,7 +833,7 @@ describe('product photos in the catalog', () => {
   it('managers set the photo; people who see the product see it; others do not', async () => {
     const t = await team();
     const item = await product(t.director);
-    // Staff may add items but not change shared ones, photos included.
+    // Staff may view items but not change shared ones, photos included.
     expect((await t.worker.send('PUT', `/items/${item.id}/photo`, jpeg(), 'image/jpeg')).status).toBe(403);
     expect((await t.director.send('PUT', `/items/${item.id}/photo`, new TextEncoder().encode('<svg/>'), 'image/svg+xml')).status).toBe(400);
     expect((await t.director.send('PUT', `/items/${item.id}/photo`, jpeg(500_000), 'image/jpeg')).status).toBe(400);

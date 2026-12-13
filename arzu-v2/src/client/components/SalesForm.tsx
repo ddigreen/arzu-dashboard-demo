@@ -25,7 +25,7 @@ export function salesTotals(data: SalesData, saved: SalesLine[], items: Item[]) 
 
 /** Sales by item: quantity in the operator's unit (same packaging rules as production) and the amount of the sale. */
 export function SalesForm({ data, onChange, items, saved, readOnly, onNewItem, parties = [], onCopyPrevious = null }: {
-  data: SalesData; onChange: (d: SalesData) => void; items: Item[]; saved: SalesLine[]; readOnly: boolean; onNewItem: () => void;
+  data: SalesData; onChange: (d: SalesData) => void; items: Item[]; saved: SalesLine[]; readOnly: boolean; onNewItem: (() => void) | null;
   parties?: Counterparty[];
   /** Same items and customers as the last sales report, quantities and sums left empty. */
   onCopyPrevious?: (() => void) | null;
@@ -116,9 +116,10 @@ export function SalesForm({ data, onChange, items, saved, readOnly, onNewItem, p
           {!readOnly && (
             <div className="line-actions">
               <button type="button" className="btn" onClick={add} disabled={!items.length}>+ Продажа</button>
-              <button type="button" className="btn btn-ghost" onClick={onNewItem}>Новая позиция в справочник</button>
+              {onNewItem && <button type="button" className="btn btn-ghost" onClick={onNewItem}>Новая позиция в справочник</button>}
             </div>
           )}
+          {!items.length && <p className="muted small">{onNewItem ? 'Добавьте продукцию в справочник.' : 'Попросите руководителя или администратора добавить продукцию в справочник.'}</p>}
         </section>
       )}
 

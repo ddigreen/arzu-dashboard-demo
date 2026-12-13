@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { DEPT_LABEL, LIVE_DEPTS, deptsWith, type Dept } from '../../shared/depts';
+import { DEPT_LABEL, LIVE_DEPTS, deptsWith, isAdmin, isCompanyReviewer, type Dept } from '../../shared/depts';
 import { formatDateLong, formatDateShort } from '../../shared/dates';
 import { accountingProblems, financeProblems, productionProblems, salesProblems, warehouseProblems } from '../../shared/rules';
 import type {
@@ -52,7 +52,7 @@ export function ReportPage() {
           <div className="title-row"><h1>Отчёт за день</h1><Help>
             <p>Заполняйте в конце смены. Черновик сохраняется сам, даже без интернета, — его можно дописать позже, и он отправится, когда появится связь.</p>
             <p>Когда всё готово — «Отправить на проверку». Руководитель подтвердит отчёт или вернёт с пояснением, что исправить.</p>
-            <p>Если работы не было, отметьте это галочкой вверху. Нашли ошибку в подтверждённом отчёте — «Исправить»: прежняя версия останется в истории.</p>
+            <p>Если работы не было, отметьте это соответствующей галочкой. Нашли ошибку в подтверждённом отчёте — «Исправить»: прежняя версия останется в истории.</p>
           </Help></div>
           <p className="muted">{DEPT_LABEL[dept]} · {formatDateLong(date)}</p>
         </div>
@@ -87,6 +87,7 @@ export function ReportPage() {
 /** The draft → submit editor for one department and period; also used for the monthly accounting report. */
 export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
   const { me, refreshPulse } = useSession();
+  const mayManageCatalog = isAdmin(me.grants) || isCompanyReviewer(me.grants);
   const editor = useDraftEditor(me.id, dept, date);
   const { day, draft, sync } = editor;
   const [items, setItems] = useState<Item[]>([]);
@@ -256,16 +257,16 @@ export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
       )}
       {dept === 'production' && (
         <ProductionForm data={draft.data as ProductionData} onChange={editor.edit} items={items} saved={savedLines}
-          readOnly={readOnly || sync === 'conflict'} onNewItem={lineId => setItemDialog({ lineId })} onCopyPrevious={copyPrevious} />
+          readOnly={readOnly || sync === 'conflict'} onNewItem={mayManageCatalog ? lineId => setItemDialog({ lineId }) : null} onCopyPrevious={copyPrevious} />
       )}
       {dept === 'warehouse' && (
         <WarehouseForm data={draft.data as WarehouseData} onChange={editor.edit} materials={items} saved={open?.warehouseLines ?? []}
           stock={stock ? new Map(stock.materials.map(m => [m.itemId, m])) : null} stockAsOf={stock?.asOf ?? null}
-          readOnly={readOnly || sync === 'conflict'} onNewItem={() => setItemDialog({ lineId: null })} onCopyPrevious={copyPrevious} />
+          readOnly={readOnly || sync === 'conflict'} onNewItem={mayManageCatalog ? () => setItemDialog({ lineId: null }) : null} onCopyPrevious={copyPrevious} />
       )}
       {dept === 'sales' && (
         <SalesForm data={draft.data as SalesData} onChange={editor.edit} items={items} saved={open?.salesLines ?? []} parties={parties}
-          readOnly={readOnly || sync === 'conflict'} onNewItem={() => setItemDialog({ lineId: null })} onCopyPrevious={copyPrevious} />
+          readOnly={readOnly || sync === 'conflict'} onNewItem={mayManageCatalog ? () => setItemDialog({ lineId: null }) : null} onCopyPrevious={copyPrevious} />
       )}
       {dept === 'finance' && (
         <FinanceForm data={draft.data as FinanceData} onChange={editor.edit} readOnly={readOnly || sync === 'conflict'} articles={articles} parties={parties} />
@@ -301,7 +302,7 @@ export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
         </div>
       )}
 
-      {itemDialog && (
+      {mayManageCatalog && itemDialog && (
         <ItemDialog item={null} kind={kind} canChooseKind={false} canArchive={false}
           onClose={() => setItemDialog(null)}
           onSaved={async item => {
