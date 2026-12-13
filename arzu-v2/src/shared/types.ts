@@ -87,7 +87,7 @@ export interface ProductionData {
   note: string | null;
   defectPieces: number | null;
   rawUsedG: number | null;
-  lines: Array<Pick<ProductionLine, 'id' | 'itemId' | 'unit' | 'qty'>>;
+  lines: Array<Pick<ProductionLine, 'id' | 'itemId' | 'unit' | 'qty'> & { piecesPerUnit?: number | null }>;
 }
 
 export interface FinanceData {

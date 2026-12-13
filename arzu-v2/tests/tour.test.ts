@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Grant } from '../src/shared/depts';
-import { guideStorageKey, hasSeenGuide, positionGuide, rememberGuide, spotlightRect } from '../src/client/tourGeometry';
+import { GUIDE_SEEN_KEY, guideStorageKey, hasSeenGuide, positionGuide, rememberGuide, spotlightRect } from '../src/client/tourGeometry';
 
 describe('guided tour geometry', () => {
   it('pads a target and clips each edge to the visible viewport', () => {
@@ -68,21 +68,27 @@ describe('guided tour first-visit preference', () => {
     expect(guideStorageKey({ id: 'worker:one', grants: [grants[0]] })).not.toBe(key);
   });
 
-  it('remembers a seen guide without requiring browser globals', () => {
+  it('remembers a seen guide for the browser and migrates existing preferences', () => {
     const entries = new Map<string, string>();
-    const storage = { getItem: (key: string) => entries.get(key) ?? null, setItem: (key: string, value: string) => { entries.set(key, value); } };
-    expect(hasSeenGuide('guide', storage)).toBe(false);
-    rememberGuide('guide', storage);
-    expect(hasSeenGuide('guide', storage)).toBe(true);
-    expect(hasSeenGuide('another-user', storage)).toBe(false);
+    const storage = { getItem: (key: string) => entries.get(key) ?? null, setItem: (key: string, value: string) => { entries.set(key, value); },
+      key: (index: number) => [...entries.keys()][index] ?? null, get length() { return entries.size; } };
+    expect(hasSeenGuide(storage)).toBe(false);
+    rememberGuide(storage);
+    expect(hasSeenGuide(storage)).toBe(true);
+    entries.clear();
+    entries.set('arzu:guide:1:worker:enter.production', '1');
+    expect(hasSeenGuide(storage)).toBe(true);
+    expect(entries.get(GUIDE_SEEN_KEY)).toBe('1');
   });
 
   it('does not break the interface when storage is denied', () => {
     const storage = {
       getItem: () => { throw new Error('Storage denied'); },
       setItem: () => { throw new Error('Storage denied'); },
+      key: () => null,
+      length: 0,
     };
-    expect(hasSeenGuide('guide', storage)).toBe(false);
-    expect(() => rememberGuide('guide', storage)).not.toThrow();
+    expect(hasSeenGuide(storage)).toBe(false);
+    expect(() => rememberGuide(storage)).not.toThrow();
   });
 });

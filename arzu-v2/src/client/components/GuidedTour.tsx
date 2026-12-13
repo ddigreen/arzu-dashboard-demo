@@ -98,7 +98,7 @@ export function GuidedTour({ me, routes, route, request, menuOpen, narrow, onMen
 
   useEffect(() => {
     let seen = false;
-    try { seen = hasSeenGuide(key, window.localStorage); } catch { /* manual replay still works */ }
+    try { seen = hasSeenGuide(window.localStorage); } catch { /* manual replay still works */ }
     if (seen) return;
     const start = setTimeout(() => beginRef.current(false), 900);
     return () => clearTimeout(start);
@@ -205,7 +205,7 @@ export function GuidedTour({ me, routes, route, request, menuOpen, narrow, onMen
           scrolled = true;
         }
         measure();
-        try { rememberGuide(key, window.localStorage); } catch { /* storage may be disabled */ }
+        try { rememberGuide(window.localStorage); } catch { /* storage may be disabled */ }
         commit({ ...run, phase: 'visible' });
         return;
       }

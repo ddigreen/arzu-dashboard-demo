@@ -22,16 +22,19 @@ export const itemLabel = (i: { name: string; variant: string | null }) => (i.var
  */
 export function viewLine(line: ProductionData['lines'][number], saved: ProductionLine | undefined, item: Item | undefined): LineView {
   const keep = saved && saved.itemId === line.itemId && saved.unit === line.unit;
-  const ppu = keep ? saved.piecesPerUnit : item?.units.find(u => u.unit === line.unit)?.piecesPerUnit ?? null;
+  const ppu = line.unit === 'кор.' && line.piecesPerUnit !== undefined
+    ? line.piecesPerUnit
+    : keep ? saved.piecesPerUnit : item?.units.find(u => u.unit === line.unit)?.piecesPerUnit ?? null;
   const mg = keep ? saved.mgPerPiece : item?.mgPerPiece ?? null;
   let pieces: number | null = null;
   let weightMg: number | null = null;
   try {
-    pieces = line.qty !== null && ppu !== null ? piecesFor(line.qty, ppu) : null;
+    pieces = line.qty !== null && ppu !== null && ppu >= 1 && ppu <= 1_000_000 ? piecesFor(line.qty, ppu) : null;
     weightMg = pieces !== null ? weightMgFor(pieces, mg) : null;
   } catch { /* overflow is reported by the server */ }
   const label = keep ? itemLabel({ name: saved.itemName, variant: saved.itemVariant }) : item ? itemLabel(item) : 'Позиция недоступна';
   const units = item ? item.units.map(u => u.unit) : keep ? [saved.unit] : [];
+  if (!units.includes('кор.') && (item || keep)) units.push('кор.');
   return { label, units, piecesPerUnit: ppu, pieces, weightMg, snapshot: !!keep };
 }
 
@@ -65,7 +68,7 @@ export function ProductionForm({ data, onChange, items, saved, readOnly, onNewIt
 
   const addLine = () => {
     const first = items[0];
-    const unit = first?.units.find(u => u.unit !== 'шт.')?.unit ?? first?.units[0]?.unit ?? 'шт.';
+    const unit = first?.units.some(u => u.unit === 'кор.') ? 'кор.' : first?.units[0]?.unit ?? 'шт.';
     set({ lines: [...data.lines, { id: newLineId(), itemId: first?.id ?? '', unit, qty: null }] });
   };
 
@@ -98,7 +101,8 @@ export function ProductionForm({ data, onChange, items, saved, readOnly, onNewIt
                       onChange={e => {
                         const item = itemBy.get(e.target.value);
                         const unit = item?.units.some(u => u.unit === line.unit) ? line.unit : item?.units.find(u => u.unit !== 'шт.')?.unit ?? 'шт.';
-                        setLine(line.id, { itemId: e.target.value, unit });
+                        const piecesPerUnit = unit === 'кор.' ? item?.units.find(u => u.unit === unit)?.piecesPerUnit ?? null : undefined;
+                        setLine(line.id, { itemId: e.target.value, unit, piecesPerUnit });
                       }}>
                       {!inCatalog && <option value={line.itemId}>{v.label}</option>}
                       {!line.itemId && <option value="">Выберите позицию</option>}
@@ -110,15 +114,20 @@ export function ProductionForm({ data, onChange, items, saved, readOnly, onNewIt
                     )}
                   </div>
                   <div className="line-body">
-                    <NumberInput label="Количество" value={line.qty} disabled={readOnly} stepper
+                    <NumberInput label={line.unit === 'кор.' ? 'Количество коробок' : 'Количество'} value={line.qty} disabled={readOnly} stepper
                       onChange={qty => setLine(line.id, { qty })} placeholder="0" />
                     <Field label="Единица">
                       <select value={line.unit} disabled={readOnly} aria-label={`Единица, строка ${index + 1}`}
-                        onChange={e => setLine(line.id, { unit: e.target.value })}>
+                        onChange={e => setLine(line.id, { unit: e.target.value,
+                          piecesPerUnit: e.target.value === 'кор.' ? itemBy.get(line.itemId)?.units.find(u => u.unit === 'кор.')?.piecesPerUnit ?? null : undefined })}>
                         {v.units.map(u => <option key={u} value={u}>{u}</option>)}
                       </select>
                     </Field>
                   </div>
+                  {line.unit === 'кор.' && <div className="line-body">
+                    <NumberInput label="Штук в одной коробке" value={v.piecesPerUnit} disabled={readOnly} placeholder="Укажите количество"
+                      hint="Для этой строки отчёта" onChange={piecesPerUnit => setLine(line.id, { piecesPerUnit })} />
+                  </div>}
                   <p className="line-result" aria-live="polite">
                     {v.pieces !== null ? (
                       <>
@@ -127,7 +136,7 @@ export function ProductionForm({ data, onChange, items, saved, readOnly, onNewIt
                         {' · '}
                         {v.weightMg !== null ? <strong>{formatMgAsKg(v.weightMg)}</strong> : <span className="muted">вес неизвестен</span>}
                       </>
-                    ) : <span className="muted">Введите количество</span>}
+                    ) : <span className="muted">{line.unit === 'кор.' && v.piecesPerUnit === null ? 'Укажите количество штук в коробке' : 'Введите количество'}</span>}
                     {v.snapshot && !inCatalog && <span className="muted"> · позиция в архиве, данные сохранены</span>}
                   </p>
                 </li>
@@ -163,8 +172,8 @@ export function ProductionForm({ data, onChange, items, saved, readOnly, onNewIt
 
       {!data.noActivity && data.lines.length > 0 && (
         <div className="summary">
-          <div><span className="muted">Итого выпуск</span><strong>{totals.pieces !== null ? `${formatCount(totals.pieces)} шт.` : '—'}</strong></div>
-          <div><span className="muted">Вес нетто</span><strong>{formatMgAsKg(totals.weightMg)}</strong></div>
+          <div><span className="muted">Итого выпуск</span><strong>{totals.complete && totals.pieces !== null ? `${formatCount(totals.pieces)} шт.` : 'Заполните все строки'}</strong></div>
+          <div><span className="muted">Вес нетто</span><strong>{totals.complete && totals.withoutWeight === 0 ? formatMgAsKg(totals.weightMg) : '—'}</strong></div>
           {totals.withoutWeight > 0 && <p className="muted small">Вес неизвестен для {formatCount(totals.withoutWeight)} шт. — у позиции не указана масса.</p>}
         </div>
       )}

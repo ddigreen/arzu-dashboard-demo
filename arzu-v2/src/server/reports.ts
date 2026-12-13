@@ -241,7 +241,7 @@ export function dataOf(report: Report): DraftData {
   }
   return {
     noActivity: report.noActivity, note: report.note, defectPieces: report.defectPieces, rawUsedG: report.rawUsedG,
-    lines: report.lines.map(l => ({ id: l.id, itemId: l.itemId, unit: l.unit, qty: l.qty })),
+    lines: report.lines.map(l => ({ id: l.id, itemId: l.itemId, unit: l.unit, qty: l.qty, piecesPerUnit: l.piecesPerUnit })),
   };
 }
 
@@ -249,7 +249,8 @@ export function dataOf(report: Report): DraftData {
 
 /** Finished-goods lines (production and sales) with the packaging snapshot rule. */
 async function productLines(
-  db: D1Database, input: Array<{ id: string; itemId: string; unit: string; qty: number | null }>, previous: ProductionLine[],
+  db: D1Database, input: Array<{ id: string; itemId: string; unit: string; qty: number | null; piecesPerUnit?: number | null }>, previous: ProductionLine[],
+  production = false,
 ): Promise<ProductionLine[]> {
   const prev = new Map(previous.map(l => [l.id, l]));
   const ids = new Set<string>();
@@ -272,9 +273,15 @@ async function productLines(
       const item = items.get(line.itemId);
       if (!item || item.kind !== 'finished' || item.status !== 'active') throw badRequest(`Строка ${n}: позиция не найдена или в архиве.`);
       const unit = item.units.find(u => u.unit === line.unit);
-      if (!unit) throw badRequest(`Строка ${n}: у позиции нет единицы «${line.unit}».`);
-      snapshot = { itemId: item.id, itemName: item.name, itemVariant: item.variant, unit: unit.unit, piecesPerUnit: unit.piecesPerUnit, mgPerPiece: item.mgPerPiece };
+      if (!unit && !(production && line.unit === 'кор.' && line.piecesPerUnit)) {
+        throw badRequest(production && line.unit === 'кор.'
+          ? `Строка ${n}: укажите, сколько штук в коробке.`
+          : `Строка ${n}: у позиции нет единицы «${line.unit}».`);
+      }
+      snapshot = { itemId: item.id, itemName: item.name, itemVariant: item.variant, unit: line.unit, piecesPerUnit: unit?.piecesPerUnit ?? line.piecesPerUnit!, mgPerPiece: item.mgPerPiece };
     }
+    if (production && line.unit === 'кор.' && line.piecesPerUnit === null) throw badRequest(`Строка ${n}: укажите, сколько штук в коробке.`);
+    if (production && line.unit === 'кор.' && line.piecesPerUnit !== undefined) snapshot.piecesPerUnit = line.piecesPerUnit!;
     try {
       // Derived totals are always recomputed here; values sent by the client are ignored.
       const pieces = line.qty === null ? null : piecesFor(line.qty, snapshot.piecesPerUnit);
@@ -413,7 +420,7 @@ export async function saveDraft(
       );
     });
   } else if (production) {
-    const lines = await productLines(db, production.lines, open?.lines ?? []);
+    const lines = await productLines(db, production.lines, open?.lines ?? [], true);
     statements.push(db.prepare('DELETE FROM production_lines WHERE report_id = ?').bind(id));
     lines.forEach((l, position) => statements.push(
       db.prepare(`INSERT INTO production_lines (report_id, id, position, item_id, item_name, item_variant, unit,

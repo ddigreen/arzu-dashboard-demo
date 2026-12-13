@@ -11,6 +11,9 @@ export function productionProblems(data: ProductionData, totalPieces: number | n
   if (!data.lines.length) problems.push('Добавьте хотя бы одну позицию или отметьте, что выпуска не было.');
   data.lines.forEach((line, i) => {
     if (line.qty === null) problems.push(`Строка ${i + 1}: укажите количество.`);
+    if (line.unit === 'кор.' && line.piecesPerUnit !== undefined && (line.piecesPerUnit === null || line.piecesPerUnit < 1 || line.piecesPerUnit > 1_000_000)) {
+      problems.push(`Строка ${i + 1}: укажите от 1 до 1 000 000 штук в коробке.`);
+    }
   });
   if (data.defectPieces === null) problems.push('Укажите брак (0, если брака не было).');
   if (data.rawUsedG === null) problems.push('Укажите расход сырья, кг (0, если не расходовали).');

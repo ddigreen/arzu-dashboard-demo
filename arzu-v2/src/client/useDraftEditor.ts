@@ -41,7 +41,7 @@ export function dataOf(report: Report): DraftData {
   }
   return {
     noActivity: report.noActivity, note: report.note, defectPieces: report.defectPieces, rawUsedG: report.rawUsedG,
-    lines: report.lines.map(l => ({ id: l.id, itemId: l.itemId, unit: l.unit, qty: l.qty })),
+    lines: report.lines.map(l => ({ id: l.id, itemId: l.itemId, unit: l.unit, qty: l.qty, piecesPerUnit: l.piecesPerUnit })),
   };
 }
 

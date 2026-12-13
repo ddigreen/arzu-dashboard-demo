@@ -155,7 +155,7 @@ export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
         if (!report || !draft) { setSubmitError('Прошлых отчётов участка пока нет — заполните строки вручную.'); return; }
         const when = formatDateShort(report.date);
         if (dept === 'production') {
-          const lines = report.lines.filter(l => active.has(l.itemId)).map(l => ({ id: newLineId(), itemId: l.itemId, unit: l.unit, qty: l.qty }));
+          const lines = report.lines.filter(l => active.has(l.itemId)).map(l => ({ id: newLineId(), itemId: l.itemId, unit: l.unit, qty: l.qty, piecesPerUnit: l.piecesPerUnit }));
           editor.edit({ ...(draft.data as ProductionData), lines });
           setCopied(`Подставлены позиции и количество из отчёта за ${when}. Проверьте количество в каждой строке.`);
         } else if (dept === 'sales') {
@@ -182,6 +182,10 @@ export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
 
   async function submit() {
     if (!draft) return;
+    if (document.querySelector('.field-invalid')) {
+      setProblems(['Исправьте неверные значения в полях отчёта.']);
+      return;
+    }
     const p = dept === 'accounting' ? accountingProblems(draft.data as AccountingData)
       : dept === 'finance' ? financeProblems(draft.data as FinanceData)
       : dept === 'warehouse' ? warehouseProblems(draft.data as WarehouseData)

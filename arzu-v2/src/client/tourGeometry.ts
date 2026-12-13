@@ -79,10 +79,23 @@ export function guideStorageKey(me: Pick<Me, 'id' | 'grants'>): string {
   return `arzu:guide:1:${encodeURIComponent(me.id)}:${grants}`;
 }
 
-export function hasSeenGuide(key: string, storage: Pick<Storage, 'getItem'>): boolean {
-  try { return storage.getItem(key) === '1'; } catch { return false; }
+export const GUIDE_SEEN_KEY = 'arzu:guide:seen';
+
+/** Keep the preference for this browser even when another account signs in. */
+export function hasSeenGuide(storage: Pick<Storage, 'getItem' | 'setItem' | 'key' | 'length'>): boolean {
+  try {
+    if (storage.getItem(GUIDE_SEEN_KEY) === '1') return true;
+    for (let i = 0; i < storage.length; i++) {
+      const oldKey = storage.key(i);
+      if (oldKey?.startsWith('arzu:guide:1:') && storage.getItem(oldKey) === '1') {
+        try { storage.setItem(GUIDE_SEEN_KEY, '1'); } catch { /* Existing preference is still readable. */ }
+        return true;
+      }
+    }
+    return false;
+  } catch { return false; }
 }
 
-export function rememberGuide(key: string, storage: Pick<Storage, 'setItem'>): void {
-  try { storage.setItem(key, '1'); } catch { /* The guide remains available if browser storage is disabled. */ }
+export function rememberGuide(storage: Pick<Storage, 'setItem'>): void {
+  try { storage.setItem(GUIDE_SEEN_KEY, '1'); } catch { /* The guide remains available if browser storage is disabled. */ }
 }
