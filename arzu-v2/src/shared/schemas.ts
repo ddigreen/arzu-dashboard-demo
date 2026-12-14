@@ -22,7 +22,7 @@ export const productionDataSchema = z.object({
     itemId: z.string().min(1).max(64),
     unit: z.string().min(1).max(16),
     qty: z.number().int().positive('Количество должно быть больше нуля').max(1_000_000_000).nullable(),
-    piecesPerUnit: z.number().int().min(1, 'Укажите, сколько штук в коробке').max(1_000_000).nullable().optional(),
+    piecesPerUnit: z.number().int().min(1, 'Количество в упаковке должно быть больше нуля').max(1_000_000).nullable().optional(),
   })).max(MAX_LINES, `Не больше ${MAX_LINES} строк`),
 });
 

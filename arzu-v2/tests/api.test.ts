@@ -394,18 +394,18 @@ describe('production slice', () => {
     expect(s.body.error).toMatch(/брак/i);
   });
 
-  it('saves production boxes with a per-report packing count and uses the total in approved metrics', async () => {
+  it.each(['кор.', 'гофр.'])('saves production packaging %s with a per-report factor and uses approved totals', async unit => {
     const t = await team();
     const item = await t.director.post('/items', {
       kind: 'finished', name: 'Лапша', variant: null, sku: null, mgPerPiece: 300_000, units: [],
     });
     expect(item.status).toBe(201);
     const data = productionData(item.body.id, 5, {
-      lines: [{ id: 'line1', itemId: item.body.id, unit: 'кор.', qty: 5, piecesPerUnit: 24 }],
+      lines: [{ id: 'line1', itemId: item.body.id, unit, qty: 5, piecesPerUnit: 24 }],
     });
     for (const piecesPerUnit of [null, 0, 1_000_001]) {
       const invalid = await draft(t.worker, 'production', today, productionData(item.body.id, 5, {
-        lines: [{ id: 'line1', itemId: item.body.id, unit: 'кор.', qty: 5, piecesPerUnit }],
+        lines: [{ id: 'line1', itemId: item.body.id, unit, qty: 5, piecesPerUnit }],
       }));
       expect(invalid.status).toBe(400);
     }
@@ -413,7 +413,7 @@ describe('production slice', () => {
     expect(d.status).toBe(200);
     expect(d.body.lines[0]).toMatchObject({ qty: 5, piecesPerUnit: 24, pieces: 120, weightMg: 36_000_000 });
     d = await draft(t.worker, 'production', today, productionData(item.body.id, 6, {
-      lines: [{ id: 'line1', itemId: item.body.id, unit: 'кор.', qty: 6 }],
+      lines: [{ id: 'line1', itemId: item.body.id, unit, qty: 6 }],
     }), d.body.version);
     expect(d.body.lines[0]).toMatchObject({ qty: 6, piecesPerUnit: 24, pieces: 144 });
     const submitted = await t.worker.post(`/reports/${d.body.id}/submit`, { baseVersion: d.body.version });
@@ -421,7 +421,7 @@ describe('production slice', () => {
     expect((await t.director.get(`/metrics?from=${today}&to=${today}`)).body.production.produced).toBe(144);
     const correction = await t.worker.post(`/days/production/${today}/correction`, { reason: 'Уточнение упаковки' });
     const corrected = await draft(t.worker, 'production', today, productionData(item.body.id, 6, {
-      lines: [{ id: 'line1', itemId: item.body.id, unit: 'кор.', qty: 6, piecesPerUnit: 30 }],
+      lines: [{ id: 'line1', itemId: item.body.id, unit, qty: 6, piecesPerUnit: 30 }],
     }), correction.body.version);
     expect(corrected.body.lines[0]).toMatchObject({ piecesPerUnit: 30, pieces: 180 });
     expect((await t.director.get(`/metrics?from=${today}&to=${today}`)).body.production.produced).toBe(144);

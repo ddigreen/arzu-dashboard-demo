@@ -253,7 +253,7 @@ export function useDraftEditor(userId: string, dept: Dept, date: string) {
     if (current.reportId && !current.dirty) return current.reportId;
     if (!current.dirty) put({ ...current, dirty: true });
     await flush();
-    return draftRef.current?.reportId ?? null;
+    return draftRef.current?.dirty ? null : draftRef.current?.reportId ?? null;
   }, [flush, put]);
 
   return {

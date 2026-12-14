@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { DEPT_LABEL, DEPTS, canReadReports, type Dept } from '../../shared/depts';
+import { DEPT_LABEL, DEPTS, can, canReadReports, type Dept } from '../../shared/depts';
 import { addDays, formatDateShort } from '../../shared/dates';
 import { STATUS_LABEL, type ReportStatus, type ReportSummary } from '../../shared/types';
 import { api, errorText } from '../api';
 import { DayDialog, reportPeriod, summaryOf } from '../components/ReportView';
 import { Banner, Confirm, Empty, Help, Skeleton, StatusBadge } from '../components/ui';
 import { useSession } from '../session';
+import { clearHashParams, hashParam } from '../router';
 
 export const summaryText = (r: ReportSummary): string => summaryOf(r);
 
@@ -93,10 +94,11 @@ export function ReviewPage() {
 export function RegistryPage() {
   const { me, today, dataVersion } = useSession();
   const depts = DEPTS.filter(d => canReadReports(me.grants, d));
-  const [from, setFrom] = useState(addDays(today, -29));
+  const [from, setFrom] = useState(() => hashParam('status') === 'draft' ? '2000-01-01' : addDays(today, -29));
   const [to, setTo] = useState(today);
   const [dept, setDept] = useState<string>('');
-  const [status, setStatus] = useState<string>('');
+  const [status, setStatus] = useState<string>(() => hashParam('status') === 'draft' ? 'draft' : '');
+  useEffect(() => { clearHashParams(); }, []);
   const [rows, setRows] = useState<ReportSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ dept: Dept; date: string } | null>(null);
@@ -146,7 +148,7 @@ export function RegistryPage() {
       {rows && rows.length > 0 && (
         <div className="table-wrap card">
           <table className="table table-click table-cards">
-            <thead><tr><th>Дата</th><th>Участок</th><th>Статус</th><th className="num">Итог</th><th>Отправил</th></tr></thead>
+            <thead><tr><th>Дата</th><th>Участок</th><th>Статус</th><th className="num">Итог</th><th>Отправил</th><th>Действия</th></tr></thead>
             <tbody>
               {rows.map(r => (
                 <tr key={r.id} tabIndex={0} onClick={() => setOpen({ dept: r.dept, date: r.date })}
@@ -156,6 +158,10 @@ export function RegistryPage() {
                   <td><StatusBadge status={r.status} /></td>
                   <td className="num">{summaryText(r)}</td>
                   <td>{r.submittedByName ?? '—'}</td>
+                  <td>{r.status === 'draft' && r.dept !== 'accounting' && can(me.grants, 'enter', r.dept) && <a className="btn btn-small"
+                    href={`#/report?dept=${r.dept}&date=${r.date}`} onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+                    Продолжить
+                  </a>}</td>
                 </tr>
               ))}
             </tbody>

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { DEPT_LABEL, LIVE_DEPTS, deptsWith, isAdmin, isCompanyReviewer, type Dept } from '../../shared/depts';
-import { formatDateLong, formatDateShort } from '../../shared/dates';
+import { formatDateLong, formatDateShort, isIsoDate } from '../../shared/dates';
 import { accountingProblems, financeProblems, productionProblems, salesProblems, warehouseProblems } from '../../shared/rules';
 import type {
   AccountingData, Article, Counterparty, FinanceData, HistoryEvent, Item, MaterialStock, ProductionData, Report, ReportPhoto, SalesData,
@@ -21,6 +21,7 @@ import { Icon } from '../components/Icon';
 import { reloadOnce } from '../lazyLoad';
 import { cacheGet, cacheSet, newLineId } from '../offline';
 import { useSession } from '../session';
+import { clearHashParams, hashParam } from '../router';
 import { type SyncState, useDraftEditor } from '../useDraftEditor';
 
 const SYNC_TEXT: Record<SyncState, string> = {
@@ -40,8 +41,12 @@ const ImportDialog = lazy(() => reloadOnce(() => import('../components/ImportDia
 export function ReportPage() {
   const { me, today } = useSession();
   const depts = deptsWith(me.grants, 'enter').filter(d => LIVE_DEPTS.includes(d));
-  const [dept, setDept] = useState<Dept | null>(depts[0] ?? null);
-  const [date, setDate] = useState(today);
+  const [dept, setDept] = useState<Dept | null>(() => depts.find(d => d === hashParam('dept')) ?? depts[0] ?? null);
+  const [date, setDate] = useState(() => {
+    const requested = hashParam('date');
+    return isIsoDate(requested) && requested <= today && requested >= '2000-01-01' ? requested : today;
+  });
+  useEffect(() => { clearHashParams(); }, []);
   const [importing, setImporting] = useState(false);
   const [reload, setReload] = useState(0);
   if (!dept) return <Banner tone="info">Вам не назначен участок для ввода отчёта. Обратитесь к администратору.</Banner>;
@@ -94,6 +99,7 @@ export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
   const [itemDialog, setItemDialog] = useState<{ lineId: string | null } | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [openingDrafts, setOpeningDrafts] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [askCorrection, setAskCorrection] = useState(false);
   const [askDiscard, setAskDiscard] = useState(false);
@@ -199,6 +205,20 @@ export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
     try { await editor.submit(); refreshPulse(); } catch (e) { setSubmitError(errorText(e)); } finally { setSubmitting(false); }
   }
 
+  async function openDrafts() {
+    if (document.querySelector('.field-invalid')) {
+      setProblems(['Исправьте неверные значения, чтобы сохранить черновик перед переходом.']);
+      return;
+    }
+    setOpeningDrafts(true);
+    setSubmitError(null);
+    try {
+      const id = await editor.ensureSaved();
+      if (!id) { setSubmitError('Черновик пока сохранён только на устройстве. Заполните обязательные поля упаковки и проверьте связь перед переходом.'); return; }
+      window.location.hash = '/registry?status=draft';
+    } catch (e) { setSubmitError(errorText(e)); } finally { setOpeningDrafts(false); }
+  }
+
   if (sync === 'loading' && !draft) return <Skeleton kind="form" />;
   if (sync === 'error' && !draft) return <Banner tone="error" action={<button className="btn" onClick={() => void editor.reload()}>Повторить</button>}>{editor.message}</Banner>;
   if (!draft) return null;
@@ -281,6 +301,12 @@ export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
           ensureReport={async () => (open && open.status !== 'draft' && open.status !== 'returned' ? null : editor.ensureSaved())}
           onChanged={list => setPhotos({ reportId: editor.draft?.reportId ?? photoSource?.id ?? null, list })} />
       )}
+      {dept === 'production' && <label className="check no-production">
+        <input type="checkbox" checked={draft.data.noActivity} disabled={readOnly || sync === 'conflict'}
+          onChange={e => editor.edit({ ...(draft.data as ProductionData), noActivity: e.target.checked,
+            ...(e.target.checked ? { defectPieces: 0, rawUsedG: 0 } : {}) })} />
+        Выпуска сегодня не было
+      </label>}
 
       {problems.length > 0 && (
         <Banner tone="error"><p><strong>Перед отправкой исправьте:</strong></p><ul>{problems.map(p => <li key={p}>{p}</li>)}</ul></Banner>
@@ -295,7 +321,10 @@ export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
             {correction && (
               <button type="button" className="btn btn-ghost" onClick={() => setAskDiscard(true)}>Отменить исправление</button>
             )}
-            <button type="button" className="btn btn-primary btn-wide" onClick={() => void submit()} disabled={submitting}>
+            {dept !== 'accounting' && <button type="button" className="btn" onClick={() => void openDrafts()} disabled={submitting || openingDrafts}>
+              {openingDrafts ? 'Сохраняем…' : 'Черновики'}
+            </button>}
+            <button type="button" className="btn btn-primary btn-wide" onClick={() => void submit()} disabled={submitting || openingDrafts}>
               {submitting ? 'Отправляем…' : 'Отправить на проверку'}
             </button>
           </div>

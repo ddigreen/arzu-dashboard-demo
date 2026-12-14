@@ -156,16 +156,19 @@ function ReportLines({ report }: { report: Report }) {
     );
   }
   const t = report.totals;
+  const boxes = report.lines.length > 0 && report.lines.every(l => l.unit === 'гофр.');
   return (
     <>
       <div className="table-wrap">
         <table className="table table-cards">
-          <thead><tr><th>Позиция</th><th className="num">Ввод</th><th className="num">Штук</th><th className="num">Вес</th></tr></thead>
+          <thead><tr><th>Позиция</th><th className="num">Ввод</th><th className="num">{boxes ? 'Всего коробок' : 'Штук'}</th><th className="num">Вес нетто</th></tr></thead>
           <tbody>
             {report.lines.map(l => (
               <tr key={l.id}>
                 <td>{l.itemName}{l.itemVariant ? ` · ${l.itemVariant}` : ''}</td>
-                <td className="num">{l.qty ?? '—'} {l.unit}{l.piecesPerUnit > 1 ? ` × ${l.piecesPerUnit}` : ''}</td>
+                <td className="num">{l.unit === 'гофр.'
+                  ? `${l.qty ?? '—'} гофр. × ${l.piecesPerUnit} коробок`
+                  : <>{l.qty ?? '—'} {l.unit}{l.piecesPerUnit > 1 ? ` × ${l.piecesPerUnit}` : ''}</>}</td>
                 <td className="num">{l.pieces !== null ? formatCount(l.pieces) : '—'}</td>
                 <td className="num">{l.weightMg !== null ? formatMgAsKg(l.weightMg) : <span className="muted">неизв.</span>}</td>
               </tr>
@@ -174,7 +177,7 @@ function ReportLines({ report }: { report: Report }) {
         </table>
       </div>
       <div className="summary">
-        <div><span className="muted">Выпуск</span><strong>{t.pieces !== null ? `${formatCount(t.pieces)} шт.` : '—'}</strong></div>
+        <div><span className="muted">Выпуск</span><strong>{t.pieces !== null ? `${formatCount(t.pieces)} ${boxes ? 'коробок' : 'шт.'}` : '—'}</strong></div>
         <div><span className="muted">Вес нетто</span><strong>{t.weightMg !== null ? formatMgAsKg(t.weightMg) : '—'}</strong></div>
         <div><span className="muted">Брак</span><strong>{report.defectPieces ?? '—'} шт.</strong></div>
         <div><span className="muted">Сырьё</span><strong>{report.rawUsedG !== null ? formatGramsAsKg(report.rawUsedG) : '—'}</strong></div>

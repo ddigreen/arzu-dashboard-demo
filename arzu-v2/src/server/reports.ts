@@ -264,6 +264,8 @@ async function productLines(
     if (ids.has(line.id)) throw badRequest(`Строка ${n}: повторяющийся идентификатор.`);
     ids.add(line.id);
     const p = prev.get(line.id);
+    const customPacking = production && (line.unit === 'кор.' || line.unit === 'гофр.');
+    const packingMessage = line.unit === 'гофр.' ? 'укажите, сколько коробок в одном гофрокартоне.' : 'укажите, сколько штук в коробке.';
     // The snapshot (name, unit factor, weight) is taken when a line is added and
     // kept afterwards, so catalog edits never silently change entered data.
     let snapshot: Omit<ProductionLine, 'id' | 'qty' | 'pieces' | 'weightMg'>;
@@ -273,15 +275,15 @@ async function productLines(
       const item = items.get(line.itemId);
       if (!item || item.kind !== 'finished' || item.status !== 'active') throw badRequest(`Строка ${n}: позиция не найдена или в архиве.`);
       const unit = item.units.find(u => u.unit === line.unit);
-      if (!unit && !(production && line.unit === 'кор.' && line.piecesPerUnit)) {
-        throw badRequest(production && line.unit === 'кор.'
-          ? `Строка ${n}: укажите, сколько штук в коробке.`
+      if (!unit && !(customPacking && line.piecesPerUnit)) {
+        throw badRequest(customPacking
+          ? `Строка ${n}: ${packingMessage}`
           : `Строка ${n}: у позиции нет единицы «${line.unit}».`);
       }
       snapshot = { itemId: item.id, itemName: item.name, itemVariant: item.variant, unit: line.unit, piecesPerUnit: unit?.piecesPerUnit ?? line.piecesPerUnit!, mgPerPiece: item.mgPerPiece };
     }
-    if (production && line.unit === 'кор.' && line.piecesPerUnit === null) throw badRequest(`Строка ${n}: укажите, сколько штук в коробке.`);
-    if (production && line.unit === 'кор.' && line.piecesPerUnit !== undefined) snapshot.piecesPerUnit = line.piecesPerUnit!;
+    if (customPacking && line.piecesPerUnit === null) throw badRequest(`Строка ${n}: ${packingMessage}`);
+    if (customPacking && line.piecesPerUnit !== undefined) snapshot.piecesPerUnit = line.piecesPerUnit!;
     try {
       // Derived totals are always recomputed here; values sent by the client are ignored.
       const pieces = line.qty === null ? null : piecesFor(line.qty, snapshot.piecesPerUnit);
