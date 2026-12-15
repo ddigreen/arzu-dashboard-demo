@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 import { DAILY_DEPTS, DEPT_LABEL, can, canReadReports, deptsWith, type Dept, DEPTS, isAdmin, isCompanyReviewer } from '../shared/depts';
 import { MIN_DATE, isIsoDate } from '../shared/dates';
-import { NumberError, formatCount, formatGramsAsKg, formatMgAsKg, formatTiyn, piecesFor, weightMgFor } from '../shared/numbers';
+import { NumberError, formatCount, formatGramsAsKg, formatMgAsKg, formatTiyn, isProductionBoxUnit, piecesFor, weightMgFor } from '../shared/numbers';
 import {
   type correctionBodySchema, type draftBodySchema, accountingProblems, dataSchemaFor, financeProblems, firstIssue,
   productionProblems, salesProblems, warehouseProblems,
@@ -267,7 +267,7 @@ async function productLines(
     if (ids.has(line.id)) throw badRequest(`Строка ${n}: повторяющийся идентификатор.`);
     ids.add(line.id);
     const p = prev.get(line.id);
-    const customPacking = production && (line.unit === 'кор.' || line.unit === 'гофр.');
+    const customPacking = production && isProductionBoxUnit(line.unit);
     // The snapshot (name, unit factor, weight) is taken when a line is added and
     // kept afterwards, so catalog edits never silently change entered data.
     let snapshot: Omit<ProductionLine, 'id' | 'qty' | 'pieces' | 'weightMg'>;

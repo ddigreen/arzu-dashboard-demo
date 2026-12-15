@@ -4,6 +4,10 @@
 export const INPUT_UNITS = ['шт.', 'уп.', 'кор.', 'меш.', 'ед.'] as const;
 export type InputUnit = (typeof INPUT_UNITS)[number];
 
+// Keep both stored codes readable. New production rows use the same box option.
+export const PRODUCTION_BOX_UNIT = 'гофр.';
+export const isProductionBoxUnit = (unit: string) => unit === PRODUCTION_BOX_UNIT || unit === 'кор.';
+
 export class NumberError extends Error {}
 
 /**

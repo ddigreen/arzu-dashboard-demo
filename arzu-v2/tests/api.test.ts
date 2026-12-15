@@ -421,7 +421,7 @@ describe('production slice', () => {
     expect(day.body.open.lines[0]).toMatchObject({ qty: 5, piecesPerUnit: null, pieces: null, weightMg: null });
     const incomplete = await t.worker.post(`/reports/${d.body.id}/submit`, { baseVersion: d.body.version });
     expect(incomplete.status).toBe(400);
-    expect(incomplete.body.error).toContain(unit === 'гофр.' ? 'пачек в коробке' : 'штук в коробке');
+    expect(incomplete.body.error).toContain('пачек в коробке');
     d = await draft(t.worker, 'production', today, data, d.body.version);
     expect(d.status).toBe(200);
     expect(d.body.lines[0]).toMatchObject({ qty: 5, piecesPerUnit: 24, pieces: 120, weightMg: 36_000_000 });
