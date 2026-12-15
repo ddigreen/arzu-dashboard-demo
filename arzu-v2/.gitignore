@@ -1,0 +1,21 @@
+node_modules
+dist
+.wrangler
+.dev.vars
+seed/*.local.json
+*.log
+.DS_Store
+seed/.seed-local.sql
+
+# ARZU v17 exports and the generated import file hold names and password hashes
+/import-v17*.sql
+/v17-*.sql
+/v17-*.sqlite
+/v17-*.json
+
+# Production secrets (AUTH_PEPPER of the Cloudflare site)
+/.prod-secrets.local
+
+# Product photos from arzu.com.kz (the company's own pictures; the repository is public) and the SQL made from them
+/seed/arzu-photos/
+/arzu-catalog*.sql
