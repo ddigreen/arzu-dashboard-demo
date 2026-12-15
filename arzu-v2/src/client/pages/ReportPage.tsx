@@ -214,7 +214,7 @@ export function DayEditor({ dept, date }: { dept: Dept; date: string }) {
     setSubmitError(null);
     try {
       const id = await editor.ensureSaved();
-      if (!id) { setSubmitError('Черновик пока сохранён только на устройстве. Заполните обязательные поля упаковки и проверьте связь перед переходом.'); return; }
+      if (!id) { setSubmitError('Черновик пока сохранён только на устройстве. Дождитесь сохранения на сервере и повторите.'); return; }
       window.location.hash = '/registry?status=draft';
     } catch (e) { setSubmitError(errorText(e)); } finally { setOpeningDrafts(false); }
   }

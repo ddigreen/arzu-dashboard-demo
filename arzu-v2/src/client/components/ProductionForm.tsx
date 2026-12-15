@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { formatCount, formatMgAsKg, piecesFor, weightMgFor } from '../../shared/numbers';
+import { formatCount, formatMgAsKg, formatPackagingCount, piecesFor, weightMgFor } from '../../shared/numbers';
 import type { Item, ProductionData, ProductionLine } from '../../shared/types';
 import { newLineId } from '../offline';
 import { Icon } from './Icon';
@@ -44,16 +44,20 @@ export function productionTotals(data: ProductionData, saved: ProductionLine[], 
   const savedBy = new Map(saved.map(l => [l.id, l]));
   const itemBy = new Map(items.map(i => [i.id, i]));
   let pieces = 0;
+  let boxes = 0;
+  let packs = 0;
   let weightMg = 0;
   let withoutWeight = 0;
   let complete = true;
   for (const line of data.lines) {
     const v = viewLine(line, savedBy.get(line.id), itemBy.get(line.itemId), true);
+    if (line.unit === 'гофр.') boxes += line.qty ?? 0;
     if (v.pieces === null) { complete = false; continue; }
     pieces += v.pieces;
+    if (line.unit === 'гофр.') packs += v.pieces;
     if (v.weightMg === null) withoutWeight += v.pieces; else weightMg += v.weightMg;
   }
-  return { pieces: data.lines.length ? pieces : null, weightMg, withoutWeight, complete };
+  return { pieces: data.lines.length ? pieces : null, boxes, packs, weightMg, withoutWeight, complete };
 }
 
 export function ProductionForm({ data, onChange, items, saved, readOnly, onNewItem, onCopyPrevious }: {
@@ -64,6 +68,8 @@ export function ProductionForm({ data, onChange, items, saved, readOnly, onNewIt
   const savedBy = new Map(saved.map(l => [l.id, l]));
   const itemBy = new Map(items.map(i => [i.id, i]));
   const totals = productionTotals(data, saved, items);
+  const hasBoxes = data.lines.some(line => line.unit === 'гофр.');
+  const hasOtherUnits = data.lines.some(line => line.unit !== 'гофр.');
   const set = (patch: Partial<ProductionData>) => onChange({ ...data, ...patch });
   const setLine = (id: string, patch: Partial<ProductionData['lines'][number]>) =>
     set({ lines: data.lines.map(l => (l.id === id ? { ...l, ...patch } : l)) });
@@ -110,37 +116,37 @@ export function ProductionForm({ data, onChange, items, saved, readOnly, onNewIt
                     )}
                   </div>
                   <div className="line-body">
-                    <NumberInput label={line.unit === 'гофр.' ? 'Количество гофрокартонов' : line.unit === 'кор.' ? 'Количество коробок' : 'Количество'} value={line.qty} disabled={readOnly} stepper
+                    <NumberInput label={line.unit === 'гофр.' || line.unit === 'кор.' ? 'Количество коробок' : 'Количество'} value={line.qty} disabled={readOnly} stepper
                       onChange={qty => setLine(line.id, { qty })} placeholder="0" />
                     <Field label="Единица">
                       <select value={line.unit} disabled={readOnly} aria-label={`Единица, строка ${index + 1}`}
                         onChange={e => setLine(line.id, { unit: e.target.value,
                           piecesPerUnit: e.target.value === 'кор.' || e.target.value === 'гофр.' ? itemBy.get(line.itemId)?.units.find(u => u.unit === e.target.value)?.piecesPerUnit ?? null : undefined })}>
-                        {v.units.map(u => <option key={u} value={u}>{u === 'гофр.' ? 'Гофрокартоны' : u}</option>)}
+                        {v.units.map(u => <option key={u} value={u}>{u === 'гофр.' ? 'Коробки' : u === 'кор.' ? 'кор. (со штуками)' : u}</option>)}
                       </select>
                     </Field>
                   </div>
                   {(line.unit === 'кор.' || line.unit === 'гофр.') && <div className="line-body">
-                    <NumberInput label={line.unit === 'гофр.' ? 'Коробок в одном гофрокартоне' : 'Штук в одной коробке'} value={v.piecesPerUnit} disabled={readOnly} placeholder="Укажите количество"
-                      hint={line.unit === 'гофр.' ? 'Одна коробка — одна товарная упаковка выбранной позиции' : 'Для этой строки отчёта'}
+                    <NumberInput label={line.unit === 'гофр.' ? 'Пачек в одной коробке' : 'Штук в одной коробке'} value={v.piecesPerUnit} disabled={readOnly} placeholder="Укажите количество"
+                      hint={line.unit === 'гофр.' ? undefined : 'Для этой строки отчёта'}
                       onChange={piecesPerUnit => setLine(line.id, { piecesPerUnit })} />
                   </div>}
                   <p className="line-result" aria-live="polite">
                     {v.pieces !== null ? (
                       <>
-                        = <strong>{formatCount(v.pieces)} {line.unit === 'гофр.' ? 'коробок' : 'шт.'}</strong>
+                        = <strong>{line.unit === 'гофр.' ? formatPackagingCount(v.pieces, 'pack') : `${formatCount(v.pieces)} шт.`}</strong>
                         {v.piecesPerUnit ? <span className="muted"> ({line.qty} × {v.piecesPerUnit})</span> : null}
                         {' · '}
                         {v.weightMg !== null ? <strong>{formatMgAsKg(v.weightMg)}</strong> : <span className="muted">вес неизвестен</span>}
                       </>
                     ) : <span className="muted">{(line.unit === 'кор.' || line.unit === 'гофр.') && v.piecesPerUnit === null
-                      ? line.unit === 'гофр.' ? 'Укажите количество коробок в гофрокартоне' : 'Укажите количество штук в коробке'
+                      ? line.unit === 'гофр.' ? 'Укажите количество пачек в коробке' : 'Укажите количество штук в коробке'
                       : 'Введите количество'}</span>}
                     {v.snapshot && !inCatalog && <span className="muted"> · позиция в архиве, данные сохранены</span>}
                   </p>
                   {line.unit === 'гофр.' && <p className="muted small">
-                    {v.mgPerPiece !== null ? `Масса одной коробки — ${formatMgAsKg(v.mgPerPiece)}. Вес нетто = все коробки × масса коробки.`
-                      : 'Масса одной коробки не указана в справочнике. Попросите руководителя указать её для расчёта килограммов.'}
+                    {v.mgPerPiece !== null ? `Масса одной пачки — ${formatMgAsKg(v.mgPerPiece)}.`
+                      : 'Попросите руководителя указать массу пачки в справочнике для расчёта веса.'}
                   </p>}
                 </li>
               );
@@ -175,9 +181,13 @@ export function ProductionForm({ data, onChange, items, saved, readOnly, onNewIt
 
       {!data.noActivity && data.lines.length > 0 && (
         <div className="summary">
-          <div><span className="muted">Итого выпуск</span><strong>{totals.complete && totals.pieces !== null ? `${formatCount(totals.pieces)} ${data.lines.every(l => l.unit === 'гофр.') ? 'коробок' : 'шт.'}` : 'Заполните все строки'}</strong></div>
+          <div><span className="muted">Итого выпуск</span><strong>{hasBoxes
+            ? totals.boxes > 0 ? formatPackagingCount(totals.boxes, 'box') : '—'
+            : totals.complete && totals.pieces !== null ? `${formatCount(totals.pieces)} шт.` : '—'}</strong></div>
+          {hasBoxes && <div><span className="muted">Пачек в коробках</span><strong>{totals.complete ? formatPackagingCount(totals.packs, 'pack') : '—'}</strong></div>}
+          {hasBoxes && hasOtherUnits && <div><span className="muted">Остальной выпуск</span><strong>{totals.complete && totals.pieces !== null ? `${formatCount(totals.pieces - totals.packs)} шт.` : '—'}</strong></div>}
           <div><span className="muted">Вес нетто</span><strong>{totals.complete && totals.withoutWeight === 0 ? formatMgAsKg(totals.weightMg) : '—'}</strong></div>
-          {totals.withoutWeight > 0 && <p className="muted small">Вес неизвестен для {formatCount(totals.withoutWeight)} шт. — у позиции не указана масса.</p>}
+          {totals.withoutWeight > 0 && <p className="muted small">Для некоторых позиций в справочнике требуется указать массу.</p>}
         </div>
       )}
     </div>

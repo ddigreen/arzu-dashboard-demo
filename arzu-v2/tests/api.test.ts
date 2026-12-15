@@ -403,13 +403,26 @@ describe('production slice', () => {
     const data = productionData(item.body.id, 5, {
       lines: [{ id: 'line1', itemId: item.body.id, unit, qty: 5, piecesPerUnit: 24 }],
     });
-    for (const piecesPerUnit of [null, 0, 1_000_001]) {
+    for (const piecesPerUnit of [0, 1_000_001]) {
       const invalid = await draft(t.worker, 'production', today, productionData(item.body.id, 5, {
         lines: [{ id: 'line1', itemId: item.body.id, unit, qty: 5, piecesPerUnit }],
       }));
       expect(invalid.status).toBe(400);
     }
-    let d = await draft(t.worker, 'production', today, data);
+    let d = await draft(t.worker, 'production', today, productionData(item.body.id, null, {
+      lines: [{ id: 'line1', itemId: item.body.id, unit, qty: null, piecesPerUnit: null }],
+    }));
+    expect(d.status).toBe(200);
+    d = await draft(t.worker, 'production', today, productionData(item.body.id, 5, {
+      lines: [{ id: 'line1', itemId: item.body.id, unit, qty: 5, piecesPerUnit: null }],
+    }), d.body.version);
+    expect(d.status).toBe(200);
+    const day = await t.worker.get(`/days/production/${today}`);
+    expect(day.body.open.lines[0]).toMatchObject({ qty: 5, piecesPerUnit: null, pieces: null, weightMg: null });
+    const incomplete = await t.worker.post(`/reports/${d.body.id}/submit`, { baseVersion: d.body.version });
+    expect(incomplete.status).toBe(400);
+    expect(incomplete.body.error).toContain(unit === 'гофр.' ? 'пачек в коробке' : 'штук в коробке');
+    d = await draft(t.worker, 'production', today, data, d.body.version);
     expect(d.status).toBe(200);
     expect(d.body.lines[0]).toMatchObject({ qty: 5, piecesPerUnit: 24, pieces: 120, weightMg: 36_000_000 });
     d = await draft(t.worker, 'production', today, productionData(item.body.id, 6, {

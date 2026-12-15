@@ -12,7 +12,7 @@ export function productionProblems(data: ProductionData, totalPieces: number | n
   data.lines.forEach((line, i) => {
     if (line.qty === null) problems.push(`Строка ${i + 1}: укажите количество.`);
     if ((line.unit === 'кор.' || line.unit === 'гофр.') && line.piecesPerUnit !== undefined && (line.piecesPerUnit === null || line.piecesPerUnit < 1 || line.piecesPerUnit > 1_000_000)) {
-      problems.push(`Строка ${i + 1}: укажите от 1 до 1 000 000 ${line.unit === 'гофр.' ? 'коробок в гофрокартоне' : 'штук в коробке'}.`);
+      problems.push(`Строка ${i + 1}: укажите количество ${line.unit === 'гофр.' ? 'пачек' : 'штук'} в коробке от 1 до 1 000 000.`);
     }
   });
   if (data.defectPieces === null) problems.push('Укажите брак (0, если брака не было).');

@@ -83,7 +83,7 @@ async function hydrate(db: D1Database, rows: ReportRow[]): Promise<Report[]> {
     db.prepare(`SELECT * FROM accounting_lines WHERE report_id IN (${marks}) ORDER BY position`).bind(...ids),
     db.prepare(`SELECT id, report_id, size, created_at FROM report_photos WHERE report_id IN (${marks}) ORDER BY position`).bind(...ids),
   ]);
-  const productLine = (l: Record<string, unknown>): ProductionLine => ({
+  const productLine = (l: Record<string, unknown>) => ({
     id: l.id as string, itemId: l.item_id as string, itemName: l.item_name as string,
     itemVariant: (l.item_variant as string | null) ?? null, unit: l.unit as string,
     piecesPerUnit: l.pieces_per_unit as number, qty: (l.qty as number | null) ?? null,
@@ -95,7 +95,10 @@ async function hydrate(db: D1Database, rows: ReportRow[]): Promise<Report[]> {
     for (const r of rows) by.set(r.report_id as string, [...(by.get(r.report_id as string) ?? []), map(r)]);
     return by;
   };
-  const linesBy = group(lines.results as Array<Record<string, unknown>>, productLine);
+  const linesBy = group(lines.results as Array<Record<string, unknown>>, (l): ProductionLine => {
+    const line = productLine(l);
+    return { ...line, piecesPerUnit: l.packing_incomplete === 1 ? null : line.piecesPerUnit };
+  });
   const whBy = group(whLines.results as Array<Record<string, unknown>>, (l): WarehouseLine => ({
     id: l.id as string, itemId: l.item_id as string, itemName: l.item_name as string,
     itemVariant: (l.item_variant as string | null) ?? null, receivedG: (l.received_g as number | null) ?? null,
@@ -265,7 +268,6 @@ async function productLines(
     ids.add(line.id);
     const p = prev.get(line.id);
     const customPacking = production && (line.unit === 'кор.' || line.unit === 'гофр.');
-    const packingMessage = line.unit === 'гофр.' ? 'укажите, сколько коробок в одном гофрокартоне.' : 'укажите, сколько штук в коробке.';
     // The snapshot (name, unit factor, weight) is taken when a line is added and
     // kept afterwards, so catalog edits never silently change entered data.
     let snapshot: Omit<ProductionLine, 'id' | 'qty' | 'pieces' | 'weightMg'>;
@@ -275,18 +277,15 @@ async function productLines(
       const item = items.get(line.itemId);
       if (!item || item.kind !== 'finished' || item.status !== 'active') throw badRequest(`Строка ${n}: позиция не найдена или в архиве.`);
       const unit = item.units.find(u => u.unit === line.unit);
-      if (!unit && !(customPacking && line.piecesPerUnit)) {
-        throw badRequest(customPacking
-          ? `Строка ${n}: ${packingMessage}`
-          : `Строка ${n}: у позиции нет единицы «${line.unit}».`);
+      if (!unit && !customPacking) {
+        throw badRequest(`Строка ${n}: у позиции нет единицы «${line.unit}».`);
       }
-      snapshot = { itemId: item.id, itemName: item.name, itemVariant: item.variant, unit: line.unit, piecesPerUnit: unit?.piecesPerUnit ?? line.piecesPerUnit!, mgPerPiece: item.mgPerPiece };
+      snapshot = { itemId: item.id, itemName: item.name, itemVariant: item.variant, unit: line.unit, piecesPerUnit: unit?.piecesPerUnit ?? null, mgPerPiece: item.mgPerPiece };
     }
-    if (customPacking && line.piecesPerUnit === null) throw badRequest(`Строка ${n}: ${packingMessage}`);
-    if (customPacking && line.piecesPerUnit !== undefined) snapshot.piecesPerUnit = line.piecesPerUnit!;
+    if (customPacking && line.piecesPerUnit !== undefined) snapshot.piecesPerUnit = line.piecesPerUnit;
     try {
       // Derived totals are always recomputed here; values sent by the client are ignored.
-      const pieces = line.qty === null ? null : piecesFor(line.qty, snapshot.piecesPerUnit);
+      const pieces = line.qty === null || snapshot.piecesPerUnit === null ? null : piecesFor(line.qty, snapshot.piecesPerUnit);
       const weightMg = pieces === null ? null : weightMgFor(pieces, snapshot.mgPerPiece);
       return { id: line.id, ...snapshot, qty: line.qty, pieces, weightMg };
     } catch (error) {
@@ -425,10 +424,11 @@ export async function saveDraft(
     const lines = await productLines(db, production.lines, open?.lines ?? [], true);
     statements.push(db.prepare('DELETE FROM production_lines WHERE report_id = ?').bind(id));
     lines.forEach((l, position) => statements.push(
+      // The flag distinguishes an unfinished row from a real factor of one in the existing column.
       db.prepare(`INSERT INTO production_lines (report_id, id, position, item_id, item_name, item_variant, unit,
-          pieces_per_unit, qty, pieces, mg_per_piece, weight_mg, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .bind(id, l.id, position, l.itemId, l.itemName, l.itemVariant, l.unit, l.piecesPerUnit, l.qty, l.pieces,
-          l.mgPerPiece, l.weightMg, user.id),
+          pieces_per_unit, qty, pieces, mg_per_piece, weight_mg, created_by, packing_incomplete) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(id, l.id, position, l.itemId, l.itemName, l.itemVariant, l.unit, l.piecesPerUnit ?? 1, l.qty, l.pieces,
+          l.mgPerPiece, l.weightMg, user.id, l.piecesPerUnit === null ? 1 : 0),
     ));
   } else {
     const finance = data as FinanceData;
@@ -595,8 +595,8 @@ export async function startCorrection(
         .bind(id, body.reason, user.id, user.id, now, now, approved.id),
       guard(db, 'SELECT changes() = 1'),
       db.prepare(`INSERT INTO production_lines (report_id, id, position, item_id, item_name, item_variant, unit, pieces_per_unit,
-          qty, pieces, mg_per_piece, weight_mg, created_by)
-          SELECT ?, id, position, item_id, item_name, item_variant, unit, pieces_per_unit, qty, pieces, mg_per_piece, weight_mg, created_by
+          qty, pieces, mg_per_piece, weight_mg, created_by, packing_incomplete)
+          SELECT ?, id, position, item_id, item_name, item_variant, unit, pieces_per_unit, qty, pieces, mg_per_piece, weight_mg, created_by, packing_incomplete
           FROM production_lines WHERE report_id = ?`).bind(id, approved.id),
       db.prepare(`INSERT INTO cash_operations (report_id, id, position, direction, amount_tiyn, purpose, counterparty, is_opex, created_by,
           article_id)

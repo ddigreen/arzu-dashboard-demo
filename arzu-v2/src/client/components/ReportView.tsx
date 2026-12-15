@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DEPT_LABEL, can, type Dept } from '../../shared/depts';
 import { formatDateLong } from '../../shared/dates';
-import { formatCount, formatGramsAsKg, formatMgAsKg, formatTiyn } from '../../shared/numbers';
+import { formatCount, formatGramsAsKg, formatMgAsKg, formatPackagingCount, formatTiyn } from '../../shared/numbers';
 import type { DayView, HistoryEvent, Report } from '../../shared/types';
 import { api, errorText } from '../api';
 import { useSession } from '../session';
@@ -156,20 +156,23 @@ function ReportLines({ report }: { report: Report }) {
     );
   }
   const t = report.totals;
-  const boxes = report.lines.length > 0 && report.lines.every(l => l.unit === 'гофр.');
+  const boxedLines = report.lines.filter(l => l.unit === 'гофр.');
+  const boxes = boxedLines.reduce((total, line) => total + (line.qty ?? 0), 0);
+  const packs = boxedLines.reduce((total, line) => total + (line.pieces ?? 0), 0);
+  const hasBoxes = boxedLines.length > 0;
   return (
     <>
       <div className="table-wrap">
         <table className="table table-cards">
-          <thead><tr><th>Позиция</th><th className="num">Ввод</th><th className="num">{boxes ? 'Всего коробок' : 'Штук'}</th><th className="num">Вес нетто</th></tr></thead>
+          <thead><tr><th>Позиция</th><th className="num">Ввод</th><th className="num">Количество</th><th className="num">Вес нетто</th></tr></thead>
           <tbody>
             {report.lines.map(l => (
               <tr key={l.id}>
                 <td>{l.itemName}{l.itemVariant ? ` · ${l.itemVariant}` : ''}</td>
                 <td className="num">{l.unit === 'гофр.'
-                  ? `${l.qty ?? '—'} гофр. × ${l.piecesPerUnit} коробок`
-                  : <>{l.qty ?? '—'} {l.unit}{l.piecesPerUnit > 1 ? ` × ${l.piecesPerUnit}` : ''}</>}</td>
-                <td className="num">{l.pieces !== null ? formatCount(l.pieces) : '—'}</td>
+                  ? `${l.qty === null ? '— коробок' : formatPackagingCount(l.qty, 'box')} × ${l.piecesPerUnit === null ? '— пачек' : formatPackagingCount(l.piecesPerUnit, 'pack')}`
+                  : <>{l.qty ?? '—'} {l.unit}{l.piecesPerUnit !== null && l.piecesPerUnit > 1 ? ` × ${l.piecesPerUnit}` : ''}</>}</td>
+                <td className="num">{l.pieces === null ? '—' : l.unit === 'гофр.' ? formatPackagingCount(l.pieces, 'pack') : `${formatCount(l.pieces)} шт.`}</td>
                 <td className="num">{l.weightMg !== null ? formatMgAsKg(l.weightMg) : <span className="muted">неизв.</span>}</td>
               </tr>
             ))}
@@ -177,8 +180,12 @@ function ReportLines({ report }: { report: Report }) {
         </table>
       </div>
       <div className="summary">
-        <div><span className="muted">Выпуск</span><strong>{t.pieces !== null ? `${formatCount(t.pieces)} ${boxes ? 'коробок' : 'шт.'}` : '—'}</strong></div>
-        <div><span className="muted">Вес нетто</span><strong>{t.weightMg !== null ? formatMgAsKg(t.weightMg) : '—'}</strong></div>
+        {hasBoxes && <>
+          <div><span className="muted">Выпуск</span><strong>{boxes > 0 ? formatPackagingCount(boxes, 'box') : '—'}</strong></div>
+          <div><span className="muted">Пачек в коробках</span><strong>{boxedLines.every(l => l.pieces !== null) ? formatPackagingCount(packs, 'pack') : '—'}</strong></div>
+        </>}
+        {(!hasBoxes || boxedLines.length < report.lines.length) && <div><span className="muted">{hasBoxes ? 'Остальной выпуск' : 'Выпуск'}</span><strong>{t.pieces !== null ? `${formatCount(t.pieces - packs)} шт.` : '—'}</strong></div>}
+        <div><span className="muted">Вес нетто</span><strong>{t.weightMg !== null && report.lines.every(l => l.weightMg !== null) ? formatMgAsKg(t.weightMg) : '—'}</strong></div>
         <div><span className="muted">Брак</span><strong>{report.defectPieces ?? '—'} шт.</strong></div>
         <div><span className="muted">Сырьё</span><strong>{report.rawUsedG !== null ? formatGramsAsKg(report.rawUsedG) : '—'}</strong></div>
         {t.piecesWithoutWeight > 0 && <p className="muted small">Вес неизвестен для {formatCount(t.piecesWithoutWeight)} шт.</p>}

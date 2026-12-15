@@ -61,6 +61,7 @@ export function useDraftEditor(userId: string, dept: Dept, date: string) {
   const inflight = useRef<Promise<void> | null>(null);
   const again = useRef(false);
   const blocked = useRef(false);
+  const rejectedMutation = useRef<string | null>(null);
   const alive = useRef(true);
 
   const put = useCallback((next: LocalDraft | null) => {
@@ -152,6 +153,7 @@ export function useDraftEditor(userId: string, dept: Dept, date: string) {
         } else if (e instanceof ApiError && e.network) {
           setSync('offline');
         } else {
+          if (e instanceof ApiError && e.status === 400) rejectedMutation.current = current.mutationId;
           setSync('error');
           setMessage(errorText(e));
         }
@@ -238,9 +240,12 @@ export function useDraftEditor(userId: string, dept: Dept, date: string) {
     };
   }, [load]);
 
-  // Retry when the network comes back, and periodically while something is unsent.
+  // Retry unsent changes, but leave rejected input alone until it changes or the user retries.
   useEffect(() => {
-    const retry = () => { if (draftRef.current?.dirty && !blocked.current) void flush(); };
+    const retry = () => {
+      const current = draftRef.current;
+      if (current?.dirty && !blocked.current && current.mutationId !== rejectedMutation.current) void flush();
+    };
     window.addEventListener('online', retry);
     const interval = setInterval(retry, RETRY_MS);
     return () => { window.removeEventListener('online', retry); clearInterval(interval); };

@@ -47,7 +47,7 @@ export interface ProductionLine {
   itemName: string;
   itemVariant: string | null;
   unit: string;
-  piecesPerUnit: number;
+  piecesPerUnit: number | null;
   qty: number | null;
   pieces: number | null;
   mgPerPiece: number | null;
@@ -67,6 +67,7 @@ export interface WarehouseLine {
 
 /** A sale: same packaging snapshot as production plus the amount of the line. */
 export interface SalesLine extends ProductionLine {
+  piecesPerUnit: number;
   amountTiyn: number | null;
   customer: string | null;
 }

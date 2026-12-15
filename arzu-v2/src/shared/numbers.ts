@@ -68,6 +68,14 @@ function formatScaled(value: number, scale: number, minFraction: number): string
 
 export const formatTiyn = (tiyn: number) => formatScaled(tiyn, 2, 0) + ' ₸';
 export const formatCount = (n: number) => group(String(Math.trunc(n)));
+
+const packagingPlural = new Intl.PluralRules('ru');
+export function formatPackagingCount(count: number, unit: 'box' | 'pack'): string {
+  const forms = unit === 'box' ? ['коробка', 'коробки', 'коробок'] : ['пачка', 'пачки', 'пачек'];
+  const plural = packagingPlural.select(count);
+  const label = plural === 'one' ? forms[0] : plural === 'few' ? forms[1] : forms[2];
+  return `${formatCount(count)} ${label}`;
+}
 /** Milligrams → "30,5 кг" (up to 3 decimals). */
 export function formatMgAsKg(mg: number): string {
   const grams = Math.round(mg / 1000);
