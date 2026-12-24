@@ -33,3 +33,11 @@ export function formatDateLong(date: string): string {
   const [y] = date.split('-');
   return `${formatDateShort(date)} ${y}`;
 }
+
+const WEEKDAYS = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
+const WEEKDAYS_SHORT = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+const MONTHS_FULL = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const weekday = (date: string) => new Date(date + 'T00:00:00Z').getUTCDay();
+export const formatWeekday = (date: string) => WEEKDAYS_SHORT[weekday(date)];
+/** «Понедельник, 14 декабря» */
+export const formatDayTitle = (date: string) => `${WEEKDAYS[weekday(date)]}, ${Number(date.slice(8))} ${MONTHS_FULL[Number(date.slice(5, 7)) - 1]}`;

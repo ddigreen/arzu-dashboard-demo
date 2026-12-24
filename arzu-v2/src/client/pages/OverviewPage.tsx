@@ -1,565 +1,181 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
-import { DAILY_DEPTS, DEPT_LABEL, can, isAdmin, isCompanyReviewer, type Dept } from '../../shared/depts';
-import { addDays, formatDateLong, formatDateShort } from '../../shared/dates';
-import { formatCount, formatGramsAsKg, formatMgAsKg, formatTiyn } from '../../shared/numbers';
-import type { Coverage, DayStatus, Metrics, PnlMonth, Task } from '../../shared/types';
-import { api, errorText } from '../api';
-import { COLORS, Chart, tone } from '../components/Chart';
-import { useTheme } from '../theme';
-import { DayDialog, monthTitle } from '../components/ReportView';
-import { Icon } from '../components/Icon';
-import { PlanCard } from '../components/PlanCard';
-import { StaffHint, assignHref } from '../components/StaffHint';
-import { Banner, Help, Modal, Segmented, Skeleton } from '../components/ui';
-import { navigate } from '../router';
+import { type ReactNode, useMemo, useState } from 'react';
+import { DAILY_DEPTS, DEPT_LABEL, isCompanyReviewer, type Dept } from '../../shared/depts';
+import { formatDateShort, formatDayTitle } from '../../shared/dates';
+import { formatCount, formatTiyn } from '../../shared/numbers';
+import type { Metrics } from '../../shared/types';
+import { Attention } from '../components/Attention';
+import { Chart, tone } from '../components/Chart';
+import { Icon, type IconName } from '../components/Icon';
+import { ItemThumb } from '../components/ItemThumb';
+import { DEPT_ROUTE } from '../components/Nav';
+import { PeriodPicker, rangeTitle, usePeriod } from '../components/Period';
+import { PlanCard, PlanDialog, usePlans } from '../components/PlanCard';
+import { ReportCalendar, useCalendar } from '../components/ReportCalendar';
+import { DayDialog } from '../components/ReportView';
+import { Banner, Help, Skeleton } from '../components/ui';
+import { type ChartView, belowMin, change, chartViews, days, lastStock, pct, pieces, plural, roundKg, roundTiyn, shortTiyn, useMetrics } from '../metricsView';
 import { useSession } from '../session';
+import { useTheme } from '../theme';
 
-type Preset = 'today' | '7' | '30' | 'month' | 'prev-month' | 'custom';
-const MAX_DAYS = 400; // the server refuses longer periods
+const NONE: ReadonlySet<string> = new Set();
+const BEST = 5;
 
-/** Quick choices only fill the two dates; the dates themselves are always visible and editable. */
-function rangeFor(preset: Exclude<Preset, 'custom'>, today: string) {
-  if (preset === 'today') return { from: today, to: today };
-  if (preset === '7') return { from: addDays(today, -6), to: today };
-  if (preset === '30') return { from: addDays(today, -29), to: today };
-  const monthStart = today.slice(0, 8) + '01';
-  if (preset === 'month') return { from: monthStart, to: today };
-  const prevEnd = addDays(monthStart, -1);
-  return { from: prevEnd.slice(0, 8) + '01', to: prevEnd };
-}
-
-const spanDays = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
-
-function CoverageNote({ c, dept }: { c: Coverage; dept: string }) {
-  if (c.approved === c.expected) return <p className="kpi-note">{c.expected === 1 ? 'Отчёт за день подтверждён' : `Подтверждены все ${c.expected} дн.`}</p>;
-  return (
-    <p className="kpi-note kpi-note-warn" title={c.missingDates.map(formatDateShort).join(', ')}>
-      {dept}: подтверждено {c.approved} из {c.expected} дн.
-    </p>
-  );
-}
-
-const tiyn = (v: number | null) => (v === null ? '—' : formatTiyn(v));
-const pct = (v: number) => `${v.toLocaleString('ru-RU', { maximumFractionDigits: 1 })}%`;
-const tiynAxis = (v: number) => {
-  const tenge = v / 100;
-  return Math.abs(tenge) >= 1e6 ? `${(tenge / 1e6).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} млн` : `${Math.round(tenge / 1000)} тыс`;
-};
-
-const covered = (c: Coverage | undefined) => !!c && c.expected > 0 && c.approved / c.expected >= 0.8;
-
-/**
- * Change against the previous period of the same length. Shown only when both periods are at least
- * 80% covered by approved reports: otherwise "+500%" would only mean "fewer reports back then".
- */
-function change(cur: number | null | undefined, prev: number | null | undefined, covCur?: Coverage, covPrev?: Coverage): { text: string; up: boolean } | null {
-  if ((covCur || covPrev) && !(covered(covCur) && covered(covPrev))) return null;
-  if (cur === null || cur === undefined || prev === null || prev === undefined || prev === 0) return null;
-  const v = ((cur - prev) / Math.abs(prev)) * 100;
-  if (!Number.isFinite(v)) return null;
-  const rounded = Math.round(v);
-  return { text: `${rounded > 0 ? '+' : rounded < 0 ? '−' : ''}${Math.abs(rounded)}%`, up: rounded >= 0 };
-}
-
-function KeyStat({ label, value, sub, delta, note }: {
-  label: string; value: string; sub?: ReactNode; delta: { text: string; up: boolean } | null; note?: ReactNode;
+/** One department on «Сводка»: the main number, what it means and a small chart of the days. */
+function DeptPanel({ dept, icon, title, value, sub, view, legend, coverage, onOpenDay, dates }: {
+  dept: Dept; icon: IconName; title: string; value: string; sub: ReactNode; view: ChartView | undefined; legend: ReactNode;
+  coverage: { approved: number; expected: number }; onOpenDay: (dept: Dept, date: string) => void; dates: string[];
 }) {
+  const option = useMemo(() => view?.option(NONE, true), [view]);
   return (
-    <article className="key-stat">
-      <h2>{label}</h2>
-      <p className="key-value">{value}</p>
-      {delta && <p className={`key-delta ${delta.up ? 'key-up' : 'key-down'}`}>{delta.text} <span className="muted">к прошлому периоду</span></p>}
-      {sub && <p className="kpi-sub">{sub}</p>}
-      {note}
+    <article className="card panel">
+      <div className="panel-head">
+        <Icon name={icon} /><h2>{title}</h2>
+        <a href={`#/${DEPT_ROUTE[dept as Exclude<Dept, 'accounting'>]}`}>Открыть <span className="sr-only">{title}</span><span aria-hidden="true">→</span></a>
+      </div>
+      <p className="panel-num"><strong>{value}</strong><span>{sub}</span></p>
+      {option && dates.length > 1 && coverage.approved > 0 ? (
+        <>
+          <div className="keys">{legend}</div>
+          <Chart option={option} height={170} label={view!.description} onPick={i => dates[i] && onOpenDay(dept, dates[i])} />
+        </>
+      ) : (
+        <p className="panel-empty">{coverage.approved === 0 ? 'За этот период нет подтверждённых отчётов. Это не ноль: данных ещё нет.' : 'График появится, когда в периоде будет больше одного дня.'}</p>
+      )}
     </article>
   );
 }
 
-const STATUS_TEXT: Record<DayStatus['depts'][number]['status'], string> = {
-  approved: 'Подтверждён', submitted: 'Ждёт проверки', returned: 'Возвращён', draft: 'Не отправлен', missing: 'Нет отчёта',
-};
+function Delta({ d }: { d: ReturnType<typeof change> }) {
+  return d && <span className={`delta ${d.up ? 'delta-up' : 'delta-down'}`} title="К такому же числу дней до этого периода">{d.up ? '▲' : '▼'} {d.text}</span>;
+}
 
-/** "Кто не сдал отчёт": today's (or yesterday's) state of every department this person checks. */
-function DayStatusCard({ today, refresh, mayAssign, onOpen }: {
-  today: string; refresh: number; mayAssign: boolean; onOpen: (dept: Dept, date: string) => void;
-}) {
-  const [which, setWhich] = useState<'today' | 'yesterday'>('today');
-  const date = which === 'today' ? today : addDays(today, -1);
-  const [st, setSt] = useState<DayStatus | null>(null);
-  useEffect(() => { api.get<DayStatus>(`/day-status?date=${date}`).then(setSt, () => setSt(null)); }, [date, refresh]);
-  if (!st) return null;
-  const done = st.depts.filter(d => d.status === 'approved' || d.status === 'submitted').length;
+/** Products that bring the most money; by pieces while sums per product are not entered. */
+function BestSellers({ sales }: { sales: NonNullable<Metrics['sales']> }) {
+  const sold = sales.byItem.filter(i => i.pieces > 0);
+  if (!sold.length) return null;
+  const all = sold.reduce((s, i) => s + i.pieces, 0);
+  const byMoney = sold.reduce((s, i) => s + i.unpricedPieces, 0) * 2 < all;
+  const size = (i: (typeof sold)[number]) => (byMoney ? i.revenueTiyn : i.pieces);
+  const top = [...sold].sort((a, b) => size(b) - size(a)).slice(0, BEST);
+  const max = size(top[0]) || 1;
   return (
-    <section className="day-status" aria-label="Отчёты участков">
-      <div className="day-status-head">
-        <h2>Отчёты {which === 'today' ? 'за сегодня' : 'за вчера'}</h2>
-        <Segmented label="День" value={which} onChange={setWhich} options={[{ value: 'today', label: 'Сегодня' }, { value: 'yesterday', label: 'Вчера' }]} />
-      </div>
-      <p className="muted small">Сдали {done} из {st.depts.length}</p>
-      <ul>
-        {st.depts.map(d => (
-          <li key={d.dept}>
-            <button type="button" onClick={() => onOpen(d.dept, date)}>
-              <span className="day-status-dept">{DEPT_LABEL[d.dept]}</span>
-              <span className={`badge day-${d.status}`}>{STATUS_TEXT[d.status]}{d.status === 'approved' && d.noActivity ? ' · без работы' : ''}</span>
-              {(d.status === 'missing' || d.status === 'draft' || d.status === 'returned') && (
-                <span className="day-status-who">
-                  {d.status === 'missing'
-                    ? (d.responsible.length ? `Ответственные: ${d.responsible.join(', ')}` : 'Никто не назначен на участок')
-                    : `Заполняет: ${d.author ?? d.responsible.join(', ')}`}
-                </span>
-              )}
-            </button>
-            {mayAssign && !d.responsible.length && (
-              <a className="day-status-assign" href={assignHref(d.dept)}><Icon name="plus" />Назначить сотрудника</a>
-            )}
+    <article className="card">
+      <div className="panel-head"><h2>Что продаётся лучше{!byMoney && <span className="muted"> · по количеству</span>}</h2><a href="#/sales">Все товары <span aria-hidden="true">→</span></a></div>
+      <ul className="hbars">
+        {top.map(i => (
+          <li key={i.itemId}>
+            <ItemThumb item={{ id: i.itemId, photo: i.photo }} size={38} />
+            <div>
+              <p className="hbar-name"><strong>{i.label}</strong><span>{i.unpricedPieces < i.pieces ? `${formatTiyn(Math.round(i.revenueTiyn / 100) * 100)} · ` : ''}{formatCount(i.pieces)} шт.</span></p>
+              <div className="hbar" aria-hidden="true"><i style={{ width: `${Math.max(1, (size(i) / max) * 100)}%` }} /></div>
+            </div>
           </li>
         ))}
       </ul>
-    </section>
+    </article>
   );
 }
 
-type ChartKey = 'production' | 'finance' | 'sales' | 'warehouse';
-
 export function OverviewPage() {
-  const { me, today, dataVersion, queue } = useSession();
-  const reviewsDays = DAILY_DEPTS.some(d => can(me.grants, 'review', d));
-  const managesStaff = isAdmin(me.grants) || isCompanyReviewer(me.grants);
-  const [expanded, setExpanded] = useState<ChartKey | null>(null);
-  const closeExpanded = useCallback(() => setExpanded(null), []);
-  const theme = useTheme();
-  const [preset, setPreset] = useState<Preset>('30');
-  const [range, setRange] = useState(() => rangeFor('30', today));
-  const choose = (p: Preset) => { setPreset(p); if (p !== 'custom') setRange(rangeFor(p, today)); };
-  // A typed date moves the other end if needed, so the period is never upside down or too long.
-  const setFrom = (from: string) => {
-    if (!from || from > today) return;
-    setPreset('custom');
-    setRange(r => ({ from, to: r.to < from ? from : spanDays(from, r.to) > MAX_DAYS ? addDays(from, MAX_DAYS - 1) : r.to }));
-  };
-  const setTo = (to: string) => {
-    if (!to || to > today) return;
-    setPreset('custom');
-    setRange(r => ({ to, from: r.from > to ? to : spanDays(r.from, to) > MAX_DAYS ? addDays(to, -(MAX_DAYS - 1)) : r.from }));
-  };
-  const [metrics, setMetrics] = useState<Metrics | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { me, today, dataVersion } = useSession();
+  useTheme(); // legend swatches follow the theme
+  const { preset, range, update } = usePeriod(today);
+  const { cur, prev, error, reload } = useMetrics(range, dataVersion);
+  const calendar = useCalendar(range, dataVersion);
+  const [planVersion, setPlanVersion] = useState(0);
+  const plan = usePlans(planVersion);
+  const [planning, setPlanning] = useState(false);
   const [open, setOpen] = useState<{ dept: Dept; date: string } | null>(null);
-  const [series, setSeries] = useState({
-    produced: true, plan: true, inflow: true, outflow: true, balance: true, revenue: true, sold: true, received: true, issued: true, stock: true,
-  });
+  const openDay = (dept: Dept, date: string) => setOpen({ dept, date });
 
-  // The same period just before, for the changes next to the main numbers.
-  const [prev, setPrev] = useState<Metrics | null>(null);
-  const load = useCallback(async () => {
-    const days = spanDays(range.from, range.to);
-    const prevTo = addDays(range.from, -1);
-    try {
-      const [cur, before] = await Promise.all([
-        api.get<Metrics>(`/metrics?from=${range.from}&to=${range.to}`),
-        api.get<Metrics>(`/metrics?from=${addDays(prevTo, -(days - 1))}&to=${prevTo}`).catch(() => null),
-      ]);
-      setMetrics(cur); setPrev(before); setError(null);
-    } catch (e) { setError(errorText(e)); }
-  }, [range.from, range.to]);
-  useEffect(() => { void load(); }, [load, dataVersion]);
+  const p = cur?.production ?? null;
+  const s = cur?.sales ?? null;
+  const f = cur?.finance ?? null;
+  const w = cur?.warehouse ?? null;
+  const dates = (p?.days ?? s?.days ?? f?.days ?? w?.days ?? []).map(d => d.date);
+  const views = useMemo(() => Object.fromEntries(DAILY_DEPTS.map(d => [d, cur ? chartViews(d, cur)[0] : undefined])) as Record<Dept, ChartView | undefined>, [cur]);
+  const key = (color: string, label: string) => <span key={label}><i className="key" style={{ background: tone(color) }} />{label}</span>;
+  const legend = (dept: Dept, extra: Record<string, string> = {}) => views[dept]?.series.map(x => (x.line
+    ? <span key={x.key}><i className="key-line" />{x.label}</span> : key(x.color, `${x.label}${extra[x.key] ? ` ${extra[x.key]}` : ''}`)));
+  const director = isCompanyReviewer(me.grants);
 
-  // Tasks in progress and the profit of the last two months (if the user may see them).
-  const [tasks, setTasks] = useState<Task[] | null>(null);
-  const [pnl, setPnl] = useState<PnlMonth[] | null>(null);
-  useEffect(() => {
-    api.get<Task[]>('/tasks?status=published').then(setTasks, () => setTasks(null));
-    const month = today.slice(0, 7);
-    const prev = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7);
-    api.get<PnlMonth[]>(`/accounting/pnl?from=${prev}&to=${month}`).then(setPnl, () => setPnl(null));
-  }, [today, dataVersion]);
-  const lastPnl = pnl ? [...pnl].reverse().find(m => m.profitTiyn !== null) ?? null : null;
-
-  const p = metrics?.production ?? null;
-  const f = metrics?.finance ?? null;
-  const sl = metrics?.sales ?? null;
-  const w = metrics?.warehouse ?? null;
-  const rc = metrics?.rawCheck ?? null;
-  const dates = (p?.days ?? f?.days ?? sl?.days ?? w?.days ?? []).map(d => d.date);
-  const kgAxis = (g: number) => `${Math.round(g / 1000).toLocaleString('ru-RU')} кг`;
-  const axisBase = {
-    xAxis: { type: 'category', data: dates.map(formatDateShort), axisLine: { lineStyle: { color: COLORS.grid } }, axisLabel: { color: COLORS.muted } },
-  };
-
-  const salesOption = useMemo(() => sl && ({
-    tooltip: {
-      trigger: 'axis',
-      formatter: (items: Array<{ dataIndex: number }>) => {
-        const d = sl.days[items[0]?.dataIndex ?? 0];
-        if (!d) return '';
-        if (!d.reported) return `<b>${formatDateLong(d.date)}</b><br>Нет подтверждённого отчёта`;
-        return `<b>${formatDateLong(d.date)}</b><br>Выручка: <b>${tiyn(d.revenueTiyn)}</b><br>Продано: ${formatCount(d.soldPieces ?? 0)} шт.`;
-      },
-    },
-    grid: { left: 64, right: 56, top: 24, bottom: 28 },
-    ...axisBase,
-    yAxis: [
-      { type: 'value', name: '₸', nameTextStyle: { color: COLORS.muted }, splitLine: { lineStyle: { color: COLORS.grid } }, axisLabel: { color: COLORS.muted, formatter: tiynAxis } },
-      { type: 'value', name: 'шт.', nameTextStyle: { color: COLORS.muted }, splitLine: { show: false }, axisLabel: { color: COLORS.muted } },
-    ],
-    series: [
-      series.revenue && { name: 'Выручка', type: 'bar', data: sl.days.map(d => d.revenueTiyn), itemStyle: { color: COLORS.blue, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 28 },
-      series.sold && { name: 'Продано, шт.', type: 'line', yAxisIndex: 1, data: sl.days.map(d => d.soldPieces), showSymbol: false, connectNulls: false, lineStyle: { color: COLORS.violet, width: 2 }, itemStyle: { color: COLORS.violet } },
-    ].filter(Boolean),
-  }), [sl, dates, series.revenue, series.sold]);
-
-  const warehouseOption = useMemo(() => w && ({
-    tooltip: {
-      trigger: 'axis',
-      formatter: (items: Array<{ dataIndex: number }>) => {
-        const d = w.days[items[0]?.dataIndex ?? 0];
-        if (!d) return '';
-        const lines = [`<b>${formatDateLong(d.date)}</b>`];
-        if (!d.reported) lines.push('Нет подтверждённого отчёта');
-        else { lines.push(`Приход: <b>${formatGramsAsKg(d.receivedG ?? 0)}</b>`); lines.push(`Выдано в цех: <b>${formatGramsAsKg(d.issuedG ?? 0)}</b>`); }
-        lines.push(`Остаток на конец дня: ${d.stockG === null ? 'неизвестен' : formatGramsAsKg(d.stockG)}`);
-        return lines.join('<br>');
-      },
-    },
-    grid: { left: 64, right: 64, top: 24, bottom: 28 },
-    ...axisBase,
-    yAxis: [
-      { type: 'value', name: 'за день', nameTextStyle: { color: COLORS.muted }, splitLine: { lineStyle: { color: COLORS.grid } }, axisLabel: { color: COLORS.muted, formatter: kgAxis } },
-      { type: 'value', name: 'остаток', nameTextStyle: { color: COLORS.muted }, splitLine: { show: false }, axisLabel: { color: COLORS.muted, formatter: kgAxis } },
-    ],
-    series: [
-      series.received && { name: 'Приход', type: 'bar', data: w.days.map(d => d.receivedG), itemStyle: { color: COLORS.blue, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 22 },
-      series.issued && { name: 'Выдано в цех', type: 'bar', data: w.days.map(d => d.issuedG), itemStyle: { color: COLORS.violet, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 22 },
-      series.stock && { name: 'Остаток', type: 'line', yAxisIndex: 1, data: w.days.map(d => d.stockG), showSymbol: false, connectNulls: false, lineStyle: { color: COLORS.graphite, width: 2 }, itemStyle: { color: COLORS.graphite } },
-    ].filter(Boolean),
-  }), [w, dates, series.received, series.issued, series.stock]);
-
-  const productionOption = useMemo(() => p && ({
-    tooltip: {
-      trigger: 'axis',
-      formatter: (items: Array<{ dataIndex: number }>) => {
-        const d = p.days[items[0]?.dataIndex ?? 0];
-        if (!d) return '';
-        const lines = [`<b>${formatDateLong(d.date)}</b>`];
-        if (!d.reported) lines.push('Нет подтверждённого отчёта');
-        else {
-          lines.push(`Выпуск: <b>${formatCount(d.produced ?? 0)} шт.</b>`);
-          if (d.weightMg) lines.push(`Вес: ${formatMgAsKg(d.weightMg)}`);
-          lines.push(`Брак: ${d.defect ?? '—'} шт.`);
-        }
-        if (d.plan !== null) lines.push(`План: ${formatCount(d.plan)} шт.`);
-        lines.push('<span style="color:#6b7380">Нажмите, чтобы открыть отчёт</span>');
-        return lines.join('<br>');
-      },
-    },
-    legend: { show: false },
-    grid: { left: 48, right: 12, top: 16, bottom: 28 },
-    xAxis: { type: 'category', data: dates.map(formatDateShort), axisLine: { lineStyle: { color: COLORS.grid } }, axisLabel: { color: COLORS.muted } },
-    yAxis: { type: 'value', splitLine: { lineStyle: { color: COLORS.grid } }, axisLabel: { color: COLORS.muted } },
-    series: [
-      series.produced && { name: 'Выпуск', type: 'bar', data: p.days.map(d => d.produced), itemStyle: { color: COLORS.blue, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 28 },
-      series.plan && { name: 'План', type: 'line', step: 'middle', data: p.days.map(d => d.plan), showSymbol: false, lineStyle: { color: COLORS.gold, type: 'dashed', width: 2 }, itemStyle: { color: COLORS.gold } },
-    ].filter(Boolean),
-  }), [p, dates, series.produced, series.plan]);
-
-  const financeOption = useMemo(() => f && ({
-    tooltip: {
-      trigger: 'axis',
-      formatter: (items: Array<{ dataIndex: number }>) => {
-        const d = f.days[items[0]?.dataIndex ?? 0];
-        if (!d) return '';
-        const lines = [`<b>${formatDateLong(d.date)}</b>`];
-        if (!d.reported) lines.push('Нет подтверждённого отчёта');
-        else { lines.push(`Поступило: <b>${tiyn(d.inflow)}</b>`); lines.push(`Выплачено: <b>${tiyn(d.outflow)}</b>`); }
-        lines.push(`Остаток на конец дня: ${d.balance === null ? 'неизвестен' : tiyn(d.balance)}`);
-        return lines.join('<br>');
-      },
-    },
-    grid: { left: 64, right: 64, top: 16, bottom: 28 },
-    xAxis: { type: 'category', data: dates.map(formatDateShort), axisLine: { lineStyle: { color: COLORS.grid } }, axisLabel: { color: COLORS.muted } },
-    // Daily flows (left) and the balance (right) differ by an order of magnitude: separate scales.
-    yAxis: [
-      { type: 'value', name: 'за день', nameTextStyle: { color: COLORS.muted }, splitLine: { lineStyle: { color: COLORS.grid } }, axisLabel: { color: COLORS.muted, formatter: tiynAxis } },
-      { type: 'value', name: 'остаток', nameTextStyle: { color: COLORS.muted }, splitLine: { show: false }, axisLabel: { color: COLORS.muted, formatter: tiynAxis } },
-    ],
-    series: [
-      series.inflow && { name: 'Поступило', type: 'bar', data: f.days.map(d => d.inflow), itemStyle: { color: COLORS.blue, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 22 },
-      series.outflow && { name: 'Выплачено', type: 'bar', data: f.days.map(d => d.outflow), itemStyle: { color: COLORS.violet, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 22 },
-      series.balance && { name: 'Остаток', type: 'line', yAxisIndex: 1, data: f.days.map(d => d.balance), showSymbol: false, connectNulls: false, lineStyle: { color: COLORS.graphite, width: 2 }, itemStyle: { color: COLORS.graphite } },
-    ].filter(Boolean),
-  }), [f, dates, series.inflow, series.outflow, series.balance]);
-
-  const toggle = (k: keyof typeof series) => setSeries(s => ({ ...s, [k]: !s[k] }));
-  const legendButton = (k: keyof typeof series, label: string, color: string) => (
-    <button type="button" className={`legend-item${series[k] ? '' : ' off'}`} aria-pressed={series[k]} onClick={() => toggle(k)}>
-      <span className="swatch" style={{ background: tone(color, theme) }} />{label}
-    </button>
-  );
-
-  const charts: Array<{ key: ChartKey; dept: Dept; title: string; label: string; option: Record<string, unknown>; legend: ReactNode; note?: string }> = dates.length > 1 ? [
-    ...(p && productionOption ? [{
-      key: 'production' as const, dept: 'production' as const, title: 'Выпуск по дням, шт.', label: 'График выпуска по дням', option: productionOption,
-      legend: <>{legendButton('produced', 'Выпуск', COLORS.blue)}{legendButton('plan', 'План', COLORS.gold)}</>,
-      note: 'Пустой день — нет подтверждённого отчёта, это не ноль.',
-    }] : []),
-    ...(f && financeOption ? [{
-      key: 'finance' as const, dept: 'finance' as const, title: 'Деньги по дням, ₸', label: 'График денежных потоков по дням', option: financeOption,
-      legend: <>{legendButton('inflow', 'Поступило', COLORS.blue)}{legendButton('outflow', 'Выплачено', COLORS.violet)}{legendButton('balance', 'Остаток', COLORS.graphite)}</>,
-    }] : []),
-    ...(sl && salesOption ? [{
-      key: 'sales' as const, dept: 'sales' as const, title: 'Продажи по дням', label: 'График продаж по дням', option: salesOption,
-      legend: <>{legendButton('revenue', 'Выручка', COLORS.blue)}{legendButton('sold', 'Продано, шт.', COLORS.violet)}</>,
-      note: 'Выручка — по отчётам продаж; поступившие деньги — в графике денег.',
-    }] : []),
-    ...(w && warehouseOption ? [{
-      key: 'warehouse' as const, dept: 'warehouse' as const, title: 'Склад сырья по дням', label: 'График движения сырья по дням', option: warehouseOption,
-      legend: <>{legendButton('received', 'Приход', COLORS.blue)}{legendButton('issued', 'Выдано в цех', COLORS.violet)}{legendButton('stock', 'Остаток', COLORS.graphite)}</>,
-      note: 'Остаток считается: последний пересчёт + приход − выдача.',
-    }] : []),
-  ] : [];
+  const stock = w ? (w.totalStockG !== null ? { grams: w.totalStockG, date: null as string | null } : lastStock(w)) : null;
+  const low = w?.materials.filter(belowMin).length ?? 0;
 
   return (
-    <div className="page">
+    <div className="page page-summary">
       <header className="page-head">
         <div>
-          <div className="title-row"><h1>Обзор</h1><Help>
+          <p className="eyebrow">{formatDayTitle(today)}</p>
+          <div className="title-row"><h1>{director ? 'Что важно сегодня' : 'Сводка'}</h1><Help>
             <p>Все цифры — только по отчётам, которые подтвердил руководитель. Отправленные, но не проверенные отчёты сюда не попадают.</p>
-            <p>Период: две даты «с … по …» или быстрые кнопки. Карточки и графики сразу пересчитываются.</p>
-            <p>Пустой день на графике значит «отчёта нет», а не ноль. Нажмите на день на графике, чтобы открыть его отчёт.</p>
+            <p>Период справа вверху: «Даты…» — любые два числа. Панели и графики сразу пересчитываются.</p>
+            <p>Пустой день на графике и пустая клетка значат «отчёта нет», а не ноль. Нажмите на день, чтобы открыть его отчёт.</p>
+            <p>Подробности участка — «Открыть →» на панели или раздел в меню.</p>
           </Help></div>
-          <p className="muted">{range.from === range.to ? formatDateLong(range.from) : `${formatDateLong(range.from)} — ${formatDateLong(range.to)}`} · только подтверждённые отчёты</p>
         </div>
-        {queue > 0 && (
-          <button type="button" className="btn btn-primary" onClick={() => navigate('review')}>Проверить отчёты <span className="count">{queue}</span></button>
-        )}
+        <div data-guide="overview-period"><PeriodPicker today={today} preset={preset} range={range} onChange={update} /></div>
       </header>
 
-      {managesStaff && <StaffHint meId={me.id} />}
-
-      <div className="filters period" data-guide="overview-period">
-        <div className="period-dates" role="group" aria-label="Период">
-          <label htmlFor="period-from">с</label>
-          <input id="period-from" type="date" value={range.from} max={today} onChange={e => setFrom(e.target.value)} />
-          <label htmlFor="period-to">по</label>
-          <input id="period-to" type="date" value={range.to} max={today} onChange={e => setTo(e.target.value)} />
-        </div>
-        <Segmented label="Быстрый выбор" value={preset} onChange={choose} options={[
-          { value: 'today', label: 'Сегодня' }, { value: '7', label: '7 дней' }, { value: '30', label: '30 дней' },
-          { value: 'month', label: 'Этот месяц' }, { value: 'prev-month', label: 'Прошлый месяц' },
-        ]} />
+      <div className="row-top">
+        <Attention plan={plan} onOpenDay={openDay} onPlan={() => setPlanning(true)} />
+        {calendar && calendar.depts.length > 0 && (
+          <article className="card cal-card">
+            <div className="panel-head"><h2>Отчёты по дням</h2><span className="muted small">{rangeTitle(range)}</span></div>
+            <ReportCalendar calendar={calendar} today={today} onOpen={openDay} />
+            <p className="cal-hint">Нажмите на клетку — откроется отчёт участка за этот день. Пустая клетка значит «отчёта нет», а не ноль: такие дни не попадают в цифры ниже.</p>
+          </article>
+        )}
       </div>
 
       {error && <Banner tone="error">{error}</Banner>}
-      {!metrics && !error && <Skeleton kind="overview" />}
+      {!cur && !error && <Skeleton kind="overview" />}
 
-      {metrics && (
-        <div className="overview-top">
-          <div className="chart-grid" data-guide="overview-charts">
-            {charts.map(c => (
-              <section key={c.key} className="card chart-tile">
-                <div className="tile-head">
-                  <h3>{c.title}</h3>
-                  <button type="button" className="icon-button tile-expand" onClick={() => setExpanded(c.key)} aria-label={`Развернуть: ${c.title}`} title="Развернуть">
-                    <Icon name="expand" />
-                  </button>
-                </div>
-                <div className="legend">{c.legend}</div>
-                <div className="tile-chart">
-                  <Chart option={c.option} height="100%" label={c.label} onPick={i => dates[i] && setOpen({ dept: c.dept, date: dates[i] })} />
-                </div>
-              </section>
-            ))}
-            {charts.length === 0 && <p className="muted chart-empty">Графики появятся, когда в периоде будет больше одного дня.</p>}
-          </div>
-          <aside className="key-side" aria-label="Главные показатели" data-guide="overview-metrics">
+      {cur && (
+        <>
+          <p className="period-note muted small">Показатели за {rangeTitle(range)} · только подтверждённые отчёты</p>
+          <div className="panels" data-guide="overview-metrics">
             {p && (
-              <KeyStat label="Выпуск" value={p.produced === null ? '—' : `${formatCount(p.produced)} шт.`}
-                delta={change(p.produced, prev?.production?.produced, p.coverage, prev?.production?.coverage)}
-                sub={[p.planFactPct !== null ? `${pct(p.planFactPct)} плана` : '', p.weightKnownMg ? formatMgAsKg(p.weightKnownMg) : ''].filter(Boolean).join(' · ')}
-                note={p.coverage.approved < p.coverage.expected ? <CoverageNote c={p.coverage} dept="Производство" /> : undefined} />
+              <DeptPanel dept="production" icon="factory" title={DEPT_LABEL.production} value={pieces(p.produced)} dates={dates} view={views.production} onOpenDay={openDay}
+                coverage={p.coverage} legend={legend('production')}
+                sub={<>
+                  {p.planFactPct !== null && <b className={p.planFactPct >= 100 ? 'num-good' : p.planFactPct < 80 ? 'num-warn' : ''}>{pct(Math.round(p.planFactPct))} плана</b>}
+                  {p.coverage.approved > 0 && <span>за {days(p.coverage.approved)} с отчётами</span>}
+                  <Delta d={change(p.produced, prev?.production?.produced, p.coverage, prev?.production?.coverage)} />
+                </>} />
             )}
-            {p && <PlanCard progress={p.planByItem ?? []} onChanged={() => void load()} />}
-            {sl && (
-              <KeyStat label="Выручка" value={tiyn(sl.revenueTiyn)} delta={change(sl.revenueTiyn, prev?.sales?.revenueTiyn, sl.coverage, prev?.sales?.coverage)}
-                sub={sl.soldPieces !== null ? `продано ${formatCount(sl.soldPieces)} шт.` : undefined} />
+            {s && (
+              <DeptPanel dept="sales" icon="cart" title={DEPT_LABEL.sales} value={roundTiyn(s.revenueTiyn)} dates={dates} view={views.sales} onOpenDay={openDay}
+                coverage={s.coverage} legend={legend('sales')}
+                sub={<><span>выручка{s.soldPieces !== null ? ` · продано ${pieces(s.soldPieces)}` : ''}</span><Delta d={change(s.revenueTiyn, prev?.sales?.revenueTiyn, s.coverage, prev?.sales?.coverage)} /></>} />
             )}
             {f && (
-              <KeyStat label="Деньги на конец периода" value={tiyn(f.balance.valueTiyn)}
-                delta={change(f.balance.valueTiyn, prev?.finance?.balance.valueTiyn)}
-                sub={f.balance.valueTiyn === null && f.balance.lastKnownTiyn !== null
-                  ? <>последний известный: <strong>{formatTiyn(f.balance.lastKnownTiyn)}</strong> на {formatDateShort(f.balance.lastKnownDate!)}</>
-                  : undefined} />
+              <DeptPanel dept="finance" icon="wallet" title="Деньги" dates={dates} view={views.finance} onOpenDay={openDay} coverage={f.coverage}
+                value={roundTiyn(f.balance.valueTiyn ?? f.balance.lastKnownTiyn)}
+                legend={legend('finance', { in: shortTiyn(f.inflowTiyn), out: shortTiyn(f.outflowTiyn) })}
+                sub={<span>{f.balance.valueTiyn !== null ? `на счетах и в кассе · на ${formatDateShort(f.balance.asOf)}`
+                  : f.balance.lastKnownDate ? `на счетах и в кассе · последний известный, на ${formatDateShort(f.balance.lastKnownDate)}` : f.balance.reason ?? 'остаток неизвестен'}</span>} />
             )}
-            {queue > 0 && (
-              <button type="button" className="key-queue" onClick={() => navigate('review')}>
-                <span>Ждут проверки</span><strong>{queue}</strong>
-              </button>
+            {w && (
+              <DeptPanel dept="warehouse" icon="box" title="Склад сырья" dates={dates} view={views.warehouse} onOpenDay={openDay} coverage={w.coverage}
+                value={roundKg(stock?.grams)} legend={legend('warehouse')}
+                sub={<>
+                  {low > 0 && <b className="num-warn">{low} {plural(low, 'позиция', 'позиции', 'позиций')} ниже минимума</b>}
+                  <span>{stock?.date ? `последний известный, на ${formatDateShort(stock.date)}` : stock ? `на ${formatDateShort(range.to)}` : 'остаток известен не по всем материалам'}</span>
+                </>} />
             )}
-            {reviewsDays && <DayStatusCard today={today} refresh={dataVersion} mayAssign={managesStaff} onOpen={(dept, date) => setOpen({ dept, date })} />}
-          </aside>
-        </div>
+          </div>
+          <div className={`row-bottom${s && s.byItem.some(i => i.pieces > 0) && p ? '' : ' row-bottom-one'}`}>
+            {s && <BestSellers sales={s} />}
+            {p && <PlanCard plan={plan} progress={p.planByItem ?? []} onChanged={reload} />}
+          </div>
+        </>
       )}
 
-      {metrics && (
-        <section className="kpis" aria-label="Остальные показатели">
-          {p && (
-            <article className="kpi">
-              <h2>Брак</h2>
-              <p className="kpi-value">{p.defect === null ? '—' : `${formatCount(p.defect)} шт.`}</p>
-              <p className="kpi-sub">{p.defectRatePct !== null ? `${pct(p.defectRatePct)} от выпуска` : ''}{p.rawUsedG ? ` · сырьё ${formatGramsAsKg(p.rawUsedG)}` : ''}</p>
-              {p.piecesWithoutWeight > 0 && <p className="kpi-note">Выпуск без веса: {formatCount(p.piecesWithoutWeight)} шт.</p>}
-            </article>
-          )}
-          {tasks && tasks.length > 0 && (() => {
-            const overdue = tasks.filter(t => t.overdue).length;
-            const withLines = tasks.flatMap(t => t.lines);
-            const plan = withLines.reduce((s2, l) => s2 + l.pieces, 0);
-            const done = withLines.reduce((s2, l) => s2 + Math.min(l.pieces, l.doneApprovedPieces), 0);
-            return (
-              <article className="kpi">
-                <h2>Задания в работе</h2>
-                <p className="kpi-value">{tasks.length}</p>
-                <p className="kpi-sub">{plan ? `выполнено ${Math.round((done / plan) * 100)}% по подтверждённым отчётам` : 'поручения без позиций'}</p>
-                {overdue > 0 ? <p className="kpi-alert">Просрочено: {overdue}</p> : <p className="kpi-note">Просроченных нет</p>}
-                <button type="button" className="btn btn-small" onClick={() => navigate('tasks')}>Открыть задания</button>
-              </article>
-            );
-          })()}
-          {pnl && (
-            <article className="kpi">
-              <h2>Прибыль{lastPnl ? ` · ${monthTitle(lastPnl.month)}` : ''}</h2>
-              <p className="kpi-value">{lastPnl ? tiyn(lastPnl.profitTiyn) : '—'}</p>
-              <p className="kpi-sub">{lastPnl ? `выручка ${tiyn(lastPnl.revenueTiyn)} · расходы ${tiyn(lastPnl.expensesTiyn)}` : pnl[pnl.length - 2]?.incompleteReason ?? 'Нет закрытого месяца'}</p>
-              <button type="button" className="btn btn-small" onClick={() => navigate('accounting')}>Бухгалтерия</button>
-            </article>
-          )}
-          {sl && (
-            <article className="kpi">
-              <h2>Продано</h2>
-              <p className="kpi-value">{sl.soldPieces === null ? '—' : `${formatCount(sl.soldPieces)} шт.`}</p>
-              <p className="kpi-sub">
-                выручка <strong>{tiyn(sl.revenueTiyn)}</strong>
-                {sl.soldWeightMg ? ` · ${formatMgAsKg(sl.soldWeightMg)}` : ''}
-              </p>
-              <CoverageNote c={sl.coverage} dept="Продажи" />
-            </article>
-          )}
-          {w && (() => {
-            const below = w.materials.filter(m => m.belowMin);
-            const lastDates = w.materials.map(m => m.lastKnownDate).filter(Boolean) as string[];
-            return (
-              <article className="kpi">
-                <h2>Сырьё на складе</h2>
-                <p className="kpi-value">{w.totalStockG === null ? '—' : formatGramsAsKg(w.totalStockG)}</p>
-                {w.totalStockG === null && lastDates.length > 0 && (() => {
-                  const tracked = w.materials.filter(m => m.lastKnownDate);
-                  const sameDay = tracked.every(m => m.lastKnownDate === tracked[0].lastKnownDate);
-                  return sameDay
-                    ? <p className="kpi-sub">Последний подтверждённый: <strong>{formatGramsAsKg(tracked.reduce((s2, m) => s2 + (m.lastKnownG ?? 0), 0))}</strong> на конец {formatDateShort(tracked[0].lastKnownDate!)}</p>
-                    : <p className="kpi-sub">Остаток известен не по всем материалам — см. таблицу ниже</p>;
-                })()}
-                {below.length > 0 && <p className="kpi-alert">Ниже минимума: {below.map(m => m.label).join(', ')}</p>}
-                <CoverageNote c={w.coverage} dept="Склад" />
-              </article>
-            );
-          })()}
-          {w && (
-            <article className="kpi">
-              <h2>Расхождения при пересчёте</h2>
-              <p className="kpi-value">{w.discrepancyG === null ? '—' : `${w.discrepancyG > 0 ? '+' : w.discrepancyG < 0 ? '−' : ''}${formatGramsAsKg(Math.abs(w.discrepancyG))}`}</p>
-              <p className="kpi-sub">{w.discrepancies.length ? `пересчётов с расчётным остатком: ${w.discrepancies.length}` : 'пересчётов, которые можно сверить, не было'}</p>
-              <p className="kpi-note">Факт минус расчёт: минус — недостача, плюс — излишек.</p>
-            </article>
-          )}
-          {rc && (
-            <article className="kpi">
-              <h2>Сырьё: выдано и израсходовано</h2>
-              <p className="kpi-value">{rc.diffG === 0 ? 'Совпадает' : `${rc.diffG > 0 ? '+' : '−'}${formatGramsAsKg(Math.abs(rc.diffG))}`}</p>
-              <p className="kpi-sub">склад выдал {formatGramsAsKg(rc.issuedG)}, производство указало {formatGramsAsKg(rc.usedG)}</p>
-              <p className="kpi-note">Только дни, где подтверждены оба отчёта: {rc.days} дн.</p>
-            </article>
-          )}
-          {f && (
-            <>
-              <article className="kpi">
-                <h2>Поступило денег</h2>
-                <p className="kpi-value">{tiyn(f.inflowTiyn)}</p>
-                <p className="kpi-sub">{f.transferTiyn ? `переводы не учтены: ${formatTiyn(f.transferTiyn)}` : 'без внутренних переводов'}</p>
-                <CoverageNote c={f.coverage} dept="Финансы" />
-              </article>
-              <article className="kpi">
-                <h2>Выплачено денег</h2>
-                <p className="kpi-value">{tiyn(f.outflowTiyn)}</p>
-                <p className="kpi-sub">{f.opexTiyn ? `операционные ${formatTiyn(f.opexTiyn)}` : ''}</p>
-              </article>
-            </>
-          )}
-        </section>
+      {planning && plan.plans && (
+        <PlanDialog plans={plan.plans} current={plan.current} onClose={() => setPlanning(false)} onSaved={() => { setPlanning(false); setPlanVersion(v => v + 1); reload(); }} />
       )}
-
-      {sl && sl.byItem.length > 0 && (
-        <section className="card">
-          <h3>Продажи по позициям</h3>
-          <div className="table-wrap">
-            <table className="table table-cards">
-              <thead><tr><th>Позиция</th><th className="num">Штук</th><th className="num">Вес</th><th className="num">Выручка</th><th className="num">Цена за шт.</th></tr></thead>
-              <tbody>
-                {sl.byItem.map(i => (
-                  <tr key={i.itemId}>
-                    <td>{i.label}</td><td className="num">{formatCount(i.pieces)}</td>
-                    <td className="num">{i.weightMg !== null ? formatMgAsKg(i.weightMg) : <span className="muted">неизв.</span>}</td>
-                    <td className="num">{i.unpricedPieces === i.pieces && !i.revenueTiyn ? '—' : formatTiyn(i.revenueTiyn)}{i.unpricedPieces > 0 && ' *'}</td>
-                    <td className="num">{i.priceTiyn !== null ? formatTiyn(i.priceTiyn) : '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {sl.byItem.some(i => i.unpricedPieces > 0) && (
-            <p className="muted small">* Часть штук продана без суммы по позиции: в v17 выручка вводилась одной суммой на день, она — в строке «Продукция без разбивки (v17)». Цена за штуку посчитана только по строкам с суммой.</p>
-          )}
-        </section>
-      )}
-      {w && w.materials.length > 0 && (
-        <section className="card">
-          <h3>Остатки сырья на {formatDateShort(range.to)}</h3>
-          <div className="table-wrap">
-            <table className="table table-cards">
-              <thead><tr><th>Материал</th><th className="num">Остаток</th><th className="num">Минимум</th><th>Примечание</th></tr></thead>
-              <tbody>
-                {w.materials.map(m => (
-                  <tr key={m.itemId}>
-                    <td>{m.label}</td>
-                    <td className="num">{m.stockG !== null ? <strong className={m.belowMin ? 'diff-warn' : ''}>{formatGramsAsKg(m.stockG)}</strong> : '—'}</td>
-                    <td className="num">{m.minStockG !== null ? formatGramsAsKg(m.minStockG) : '—'}</td>
-                    <td className="small">
-                      {m.belowMin ? <span className="kpi-alert">Ниже минимума</span> : null}
-                      {m.stockG === null && m.lastKnownDate ? <span className="muted">Последний известный: {formatGramsAsKg(m.lastKnownG!)} на конец {formatDateShort(m.lastKnownDate)}. </span> : null}
-                      {m.reason ? <span className="muted">{m.reason}</span> : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
-      {expanded && (() => {
-        const c = charts.find(x => x.key === expanded);
-        if (!c) return null;
-        return (
-          <Modal title={c.title} onClose={closeExpanded} full>
-            <div className="legend">{c.legend}</div>
-            <div className="chart-full">
-              <Chart option={c.option} height="100%" zoom label={c.label}
-                onPick={i => { if (dates[i]) { setExpanded(null); setOpen({ dept: c.dept, date: dates[i] }); } }} />
-            </div>
-            <p className="muted small">Колесом мыши или двумя пальцами — приблизить, ползунок снизу — выбрать часть периода. Нажмите на день, чтобы открыть его отчёт.{c.note ? ` ${c.note}` : ''}</p>
-          </Modal>
-        );
-      })()}
-      {open && <DayDialog dept={open.dept} date={open.date} onClose={() => setOpen(null)} onChanged={() => void load()} />}
+      {open && <DayDialog dept={open.dept} date={open.date} onClose={() => setOpen(null)} onChanged={reload} />}
     </div>
   );
 }

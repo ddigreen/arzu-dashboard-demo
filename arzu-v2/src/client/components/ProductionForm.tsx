@@ -1,9 +1,13 @@
-import { useId } from 'react';
-import { PRODUCTION_BOX_UNIT, formatCount, formatMgAsKg, formatPackagingCount, isProductionBoxUnit, piecesFor, weightMgFor } from '../../shared/numbers';
-import type { Item, ProductionData, ProductionLine } from '../../shared/types';
+import { type ReactNode, useState } from 'react';
+import {
+  PRODUCTION_BOX_UNIT, formatCount, formatGramsAsKg, formatMgAsKg, formatPackagingCount, isProductionBoxUnit, piecesFor, weightMgFor,
+} from '../../shared/numbers';
+import type { DayContext, Item, ProductionData, ProductionLine } from '../../shared/types';
 import { newLineId } from '../offline';
 import { Icon } from './Icon';
-import { Field, NumberInput } from './ui';
+import { ItemPicker } from './ItemPicker';
+import { ItemThumb } from './ItemThumb';
+import { NumberInput } from './ui';
 
 export interface LineView {
   label: string;
@@ -15,38 +19,36 @@ export interface LineView {
   snapshot: boolean;
 }
 
+const MAX_PACKS = 1_000_000; // the same limit as on the server
 export const itemLabel = (i: { name: string; variant: string | null }) => (i.variant ? `${i.name} · ${i.variant}` : i.name);
 
 /**
  * Same rule as the server: a line keeps the snapshot it was saved with while its
  * item and unit stay the same; a new or changed line takes the current catalog.
+ * The number of packs in a box typed into a production line wins over both.
  */
 export function viewLine(line: ProductionData['lines'][number], saved: ProductionLine | undefined, item: Item | undefined): LineView {
   const keep = saved && saved.itemId === line.itemId && saved.unit === line.unit;
-  const ppu = isProductionBoxUnit(line.unit) && line.piecesPerUnit !== undefined
-    ? line.piecesPerUnit
+  const ppu = isProductionBoxUnit(line.unit) && line.piecesPerUnit !== undefined ? line.piecesPerUnit
     : keep ? saved.piecesPerUnit : item?.units.find(u => u.unit === line.unit)?.piecesPerUnit ?? null;
   const mg = keep ? saved.mgPerPiece : item?.mgPerPiece ?? null;
   let pieces: number | null = null;
   let weightMg: number | null = null;
   try {
-    pieces = line.qty !== null && ppu !== null && ppu >= 1 && ppu <= 1_000_000 ? piecesFor(line.qty, ppu) : null;
+    pieces = line.qty !== null && ppu !== null && ppu >= 1 && ppu <= MAX_PACKS ? piecesFor(line.qty, ppu) : null;
     weightMg = pieces !== null ? weightMgFor(pieces, mg) : null;
   } catch { /* overflow is reported by the server */ }
   const label = keep ? itemLabel({ name: saved.itemName, variant: saved.itemVariant }) : item ? itemLabel(item) : 'Позиция недоступна';
   const units = item ? item.units.map(u => u.unit) : keep ? [saved.unit] : [];
-  if (!units.includes('кор.') && (item || keep)) units.push('кор.');
   return { label, units, piecesPerUnit: ppu, pieces, weightMg, mgPerPiece: mg, snapshot: !!keep };
 }
-
-const boxFactor = (item: Item | undefined) => item?.units.find(u => isProductionBoxUnit(u.unit))?.piecesPerUnit ?? null;
 
 export function productionTotals(data: ProductionData, saved: ProductionLine[], items: Item[]) {
   const savedBy = new Map(saved.map(l => [l.id, l]));
   const itemBy = new Map(items.map(i => [i.id, i]));
   let pieces = 0;
   let boxes = 0;
-  let packs = 0;
+  let packs = 0; // pieces that were counted in boxes
   let weightMg = 0;
   let withoutWeight = 0;
   let complete = true;
@@ -62,137 +64,188 @@ export function productionTotals(data: ProductionData, saved: ProductionLine[], 
   return { pieces: data.lines.length ? pieces : null, boxes, packs, weightMg, withoutWeight, complete };
 }
 
-export function ProductionForm({ data, onChange, items, saved, readOnly, onNewItem, onCopyPrevious }: {
-  data: ProductionData; onChange: (d: ProductionData) => void; items: Item[]; saved: ProductionLine[]; readOnly: boolean;
-  onNewItem: ((lineId: string | null) => void) | null; onCopyPrevious: (() => void) | null;
+/** Sales: the packaging of the product when it has one. */
+export const defaultUnit = (item: Item | undefined) => item?.units.find(u => u.unit !== 'шт.')?.unit ?? item?.units[0]?.unit ?? 'шт.';
+const PIECE_STEP = 10;
+/** Production counts in boxes; how many packs a box holds comes from the catalogue and can be corrected in the line. */
+const boxFactor = (item: Item | undefined) => item?.units.find(u => isProductionBoxUnit(u.unit))?.piecesPerUnit ?? null;
+export const boxLine = (item: Item | undefined) => ({ unit: PRODUCTION_BOX_UNIT as string, piecesPerUnit: boxFactor(item) });
+
+/** Photo, name (a tap changes the product), a hint under it and the button that removes the line. */
+export function LineHead({ index, item, label, meta, readOnly, onReplace, onRemove }: {
+  index: number; item: Item | undefined; label: string; meta?: ReactNode; readOnly: boolean; onReplace: (() => void) | null; onRemove: () => void;
 }) {
-  const noteId = useId();
+  return (
+    <div className="item-head">
+      <ItemThumb item={item ?? { id: '', photo: null }} size={52} />
+      <div className="item-name">
+        {readOnly || !onReplace ? <strong>{index + 1}. {label}</strong> : (
+          <button type="button" onClick={onReplace} title="Выбрать другую позицию" aria-label={`${label}: выбрать другую позицию`}>
+            <strong>{index + 1}. {label}</strong><Icon name="chevron" />
+          </button>
+        )}
+        {meta && <span className="muted small">{meta}</span>}
+      </div>
+      {!readOnly && <button type="button" className="icon-button item-remove" aria-label={`Удалить строку ${index + 1}: ${label}`} title="Удалить строку" onClick={onRemove}><Icon name="trash" /></button>}
+    </div>
+  );
+}
+
+/** Quantity with − and + and the unit it is counted in. */
+export function QtyRow({ index, qty, unit, units, step, readOnly, missing, onQty, onUnit, unitName = u => u, label = 'Количество' }: {
+  index: number; qty: number | null; unit: string; units: string[]; step: number; readOnly: boolean; missing?: boolean;
+  onQty: (v: number | null) => void; onUnit: (u: string) => void; unitName?: (u: string) => string; label?: string;
+}) {
+  return (
+    <div className={`qty-row${missing ? ' qty-missing' : ''}`}>
+      <NumberInput label={`${label}, строка ${index + 1}`} hideLabel value={qty} disabled={readOnly} stepper step={step} onChange={onQty} placeholder="0" />
+      {units.length > 1 ? (
+        <select value={unit} disabled={readOnly} aria-label={`Единица, строка ${index + 1}`} onChange={e => onUnit(e.target.value)}>
+          {units.map(u => <option key={u} value={u}>{unitName(u)}</option>)}
+        </select>
+      ) : <span className="qty-unit">{unitName(unit)}</span>}
+    </div>
+  );
+}
+
+export function NoActivity({ checked, disabled, label, onChange }: { checked: boolean; disabled: boolean; label: string; onChange: (v: boolean) => void }) {
+  return (
+    <label className={`check no-activity${checked ? ' no-activity-on' : ''}`}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />{label}
+    </label>
+  );
+}
+
+export function ProductionForm({ data, onChange, items, saved, readOnly, onNewItem, onCopyPrevious, context = null, showMissing = false }: {
+  data: ProductionData; onChange: (d: ProductionData) => void; items: Item[]; saved: ProductionLine[]; readOnly: boolean;
+  onNewItem: (() => void) | null; onCopyPrevious: (() => void) | null;
+  /** The plan of the day and what the warehouse issued to the shop floor. */
+  context?: DayContext | null;
+  /** After a refused submit: mark what is not filled in. */
+  showMissing?: boolean;
+}) {
+  const [picking, setPicking] = useState<{ replace: string | null } | null>(null);
   const savedBy = new Map(saved.map(l => [l.id, l]));
   const itemBy = new Map(items.map(i => [i.id, i]));
+  const views = data.lines.map(l => viewLine(l, savedBy.get(l.id), itemBy.get(l.itemId)));
   const totals = productionTotals(data, saved, items);
-  const hasBoxes = data.lines.some(line => isProductionBoxUnit(line.unit));
-  const hasOtherUnits = data.lines.some(line => !isProductionBoxUnit(line.unit));
   const set = (patch: Partial<ProductionData>) => onChange({ ...data, ...patch });
   const setLine = (id: string, patch: Partial<ProductionData['lines'][number]>) =>
     set({ lines: data.lines.map(l => (l.id === id ? { ...l, ...patch } : l)) });
+  const add = (list: Item[]) => set({ lines: [...data.lines, ...list.map(i => ({ id: newLineId(), itemId: i.id, ...boxLine(i), qty: null }))] });
 
-  const addLine = () => {
-    const first = items[0];
-    set({ lines: [...data.lines, { id: newLineId(), itemId: first?.id ?? '', unit: PRODUCTION_BOX_UNIT, qty: null,
-      piecesPerUnit: boxFactor(first) }] });
-  };
+  const plan = new Map((context?.plan?.lines ?? []).map(l => [l.itemId, l.dailyPieces]));
+  const inReport = new Map<string, number>();
+  const made = new Map<string, number>();
+  data.lines.forEach((l, i) => {
+    inReport.set(l.itemId, (inReport.get(l.itemId) ?? 0) + 1);
+    made.set(l.itemId, (made.get(l.itemId) ?? 0) + (views[i].pieces ?? 0));
+  });
+  const planned = readOnly ? [] : items.filter(i => plan.has(i.id) && !inReport.has(i.id));
+  const issued = context?.issued ?? null;
+  const defectPct = totals.pieces && data.defectPieces !== null ? (data.defectPieces / totals.pieces) * 100 : null;
 
   return (
     <div className="form-stack" data-guide="report-fields">
+      {data.noActivity && <p className="form-note"><Icon name="check" /><span>Отмечено, что выпуска в этот день не было. Чтобы внести выпуск, снимите отметку под фотографиями.</span></p>}
+
       {!data.noActivity && (
-        <section className="card">
-          <div className="card-head">
-            <h3>Выпуск продукции</h3>
-            {!readOnly && onCopyPrevious && data.lines.length === 0 && (
-              <button type="button" className="btn btn-small" onClick={onCopyPrevious}><Icon name="copy" />Как в прошлый раз</button>
-            )}
+        <section className="card form-card">
+          <div className="panel-head">
+            <h2>Выпуск</h2>
+            {context?.plan && <span className="muted small">план на день {formatCount(context.plan.dailyPieces)} шт.</span>}
           </div>
-          {data.lines.length === 0 && <p className="muted">Добавьте позиции, которые выпустили за день.</p>}
-          <ol className="lines">
+          {data.lines.length === 0 && (
+            <div className="form-start">
+              <p className="muted">Добавьте товары, которые выпустили за день, и впишите количество.</p>
+              {!readOnly && onCopyPrevious && <button type="button" className="btn" onClick={onCopyPrevious}><Icon name="copy" />Как в прошлый раз</button>}
+            </div>
+          )}
+          <ol className="item-lines">
             {data.lines.map((line, index) => {
+              const v = views[index];
               const item = itemBy.get(line.itemId);
-              const v = viewLine(line, savedBy.get(line.id), item);
+              const target = plan.get(line.itemId);
               const inBoxes = isProductionBoxUnit(line.unit);
-              // Use a legacy row's own code as the option value so viewing or editing it preserves its snapshot.
-              const boxOption = inBoxes ? line.unit : PRODUCTION_BOX_UNIT;
+              // An older line keeps its own box code, so opening or editing it does not change its snapshot.
+              const units = [...(inBoxes || item || v.snapshot ? [inBoxes ? line.unit : PRODUCTION_BOX_UNIT] : []), ...v.units.filter(u => !isProductionBoxUnit(u))];
+              const packsMissing = inBoxes && (v.piecesPerUnit === null || v.piecesPerUnit < 1 || v.piecesPerUnit > MAX_PACKS);
               return (
-                <li className="line" key={line.id}>
-                  <div className="line-head">
-                    <span className="line-no">{index + 1}</span>
-                    <select aria-label={`Позиция, строка ${index + 1}`} value={line.itemId} disabled={readOnly}
-                      onChange={e => {
-                        const item = itemBy.get(e.target.value);
-                        const unit = !inBoxes && item?.units.some(u => u.unit === line.unit) ? line.unit : PRODUCTION_BOX_UNIT;
-                        setLine(line.id, { itemId: e.target.value, unit, piecesPerUnit: isProductionBoxUnit(unit) ? boxFactor(item) : undefined });
-                      }}>
-                      {!item && <option value={line.itemId}>{v.label}</option>}
-                      {!line.itemId && <option value="">Выберите позицию</option>}
-                      {items.map(i => <option key={i.id} value={i.id}>{itemLabel(i)}</option>)}
-                    </select>
-                    {!readOnly && (
-                      <button type="button" className="btn btn-ghost btn-small" aria-label={`Удалить строку ${index + 1}`}
-                        onClick={() => set({ lines: data.lines.filter(l => l.id !== line.id) })}>Удалить</button>
-                    )}
-                  </div>
-                  <div className="line-body">
-                    <NumberInput label={inBoxes ? 'Количество коробок' : 'Количество'} value={line.qty} disabled={readOnly} stepper
-                      onChange={qty => setLine(line.id, { qty })} placeholder="0" />
-                    <Field label="Единица">
-                      <select value={line.unit} disabled={readOnly} aria-label={`Единица, строка ${index + 1}`}
-                        onChange={e => setLine(line.id, { unit: e.target.value,
-                          piecesPerUnit: isProductionBoxUnit(e.target.value) ? boxFactor(item) : undefined })}>
-                        {(inBoxes || item || v.snapshot) && <option value={boxOption}>Коробки</option>}
-                        {v.units.filter(u => !isProductionBoxUnit(u)).map(u => <option key={u} value={u}>{u}</option>)}
-                      </select>
-                    </Field>
-                  </div>
-                  {inBoxes && <div className="line-body">
-                    <NumberInput label="Пачек в одной коробке" value={v.piecesPerUnit} disabled={readOnly} placeholder="Укажите количество"
-                      onChange={piecesPerUnit => setLine(line.id, { piecesPerUnit })} />
-                  </div>}
-                  <p className="line-result" aria-live="polite">
+                <li key={line.id}>
+                  <LineHead index={index} item={item} label={v.label} readOnly={readOnly}
+                    meta={[target ? `план ${formatCount(target)} шт.` : '', v.snapshot && !item ? 'позиция в архиве, данные сохранены' : ''].filter(Boolean).join(' · ')}
+                    onReplace={() => setPicking({ replace: line.id })} onRemove={() => set({ lines: data.lines.filter(l => l.id !== line.id) })} />
+                  <QtyRow index={index} qty={line.qty} unit={line.unit} units={units} step={line.unit === 'шт.' ? PIECE_STEP : 1} readOnly={readOnly}
+                    label={inBoxes ? 'Количество коробок' : 'Количество'} unitName={u => (isProductionBoxUnit(u) ? 'коробки' : u)}
+                    missing={showMissing && line.qty === null} onQty={qty => setLine(line.id, { qty })}
+                    onUnit={unit => setLine(line.id, isProductionBoxUnit(unit) ? boxLine(item) : { unit, piecesPerUnit: undefined })} />
+                  {inBoxes && (
+                    <div className={`pack-row${showMissing && packsMissing ? ' qty-missing' : ''}`}>
+                      <div><span>Пачек в одной коробке</span>
+                        <small className="muted">{v.mgPerPiece !== null ? `масса одной пачки — ${formatMgAsKg(v.mgPerPiece)}` : 'массы пачки нет в справочнике: попросите руководителя указать её, чтобы считался вес'}</small>
+                      </div>
+                      <NumberInput label={`Пачек в одной коробке, строка ${index + 1}`} hideLabel value={v.piecesPerUnit} disabled={readOnly} placeholder="0"
+                        onChange={n => setLine(line.id, { piecesPerUnit: n || null })} />
+                    </div>
+                  )}
+                  <p className="item-result" aria-live="polite">
                     {v.pieces !== null ? (
                       <>
-                        = <strong>{inBoxes ? formatPackagingCount(v.pieces, 'pack') : `${formatCount(v.pieces)} шт.`}</strong>
-                        {v.piecesPerUnit ? <span className="muted"> ({line.qty} × {v.piecesPerUnit})</span> : null}
-                        {' · '}
-                        {v.weightMg !== null ? <strong>{formatMgAsKg(v.weightMg)}</strong> : <span className="muted">вес неизвестен</span>}
+                        {inBoxes || (v.piecesPerUnit && v.piecesPerUnit > 1) ? <><span className="muted">{formatCount(line.qty ?? 0)} × {formatCount(v.piecesPerUnit ?? 0)} =</span> <strong>{inBoxes ? formatPackagingCount(v.pieces, 'pack') : `${formatCount(v.pieces)} шт.`}</strong> · </> : null}
+                        {v.weightMg !== null ? <>≈ <strong>{formatMgAsKg(v.weightMg)}</strong></> : <span className="muted">вес неизвестен</span>}
+                        {target ? <span className={(made.get(line.itemId) ?? 0) >= target ? 'num-good' : 'muted'}> · {Math.round(((made.get(line.itemId) ?? 0) / target) * 100)}% плана</span> : null}
                       </>
-                    ) : <span className="muted">{inBoxes && v.piecesPerUnit === null
-                      ? 'Укажите количество пачек в коробке'
-                      : 'Введите количество'}</span>}
-                    {v.snapshot && !item && <span className="muted"> · позиция в архиве, данные сохранены</span>}
+                    ) : <span className={showMissing ? 'diff-warn' : 'muted'}>{line.qty !== null && packsMissing ? 'Впишите, сколько пачек в одной коробке' : inBoxes ? 'Впишите количество коробок' : 'Впишите количество'}</span>}
                   </p>
-                  {inBoxes && <p className="muted small">
-                    {v.mgPerPiece !== null ? `Масса одной пачки — ${formatMgAsKg(v.mgPerPiece)}.`
-                      : 'Попросите руководителя указать массу пачки в справочнике для расчёта веса.'}
-                  </p>}
                 </li>
               );
             })}
           </ol>
-          {!readOnly && (
-            <div className="line-actions">
-              <button type="button" className="btn" onClick={addLine} disabled={!items.length}>+ Добавить строку</button>
-              {onNewItem && <button type="button" className="btn btn-ghost" onClick={() => onNewItem(null)}>Новая позиция в справочник</button>}
+          {planned.length > 0 && (
+            <div className="planned">
+              <p className="muted small">{data.lines.length ? 'Ещё по плану:' : 'По плану на этот день:'}</p>
+              {planned.map(i => (
+                <button key={i.id} type="button" onClick={() => add([i])}>
+                  <ItemThumb item={i} size={36} /><span>{itemLabel(i)}<small className="muted"> · {formatCount(plan.get(i.id)!)} шт.</small></span><Icon name="plus" />
+                </button>
+              ))}
+              {planned.length > 1 && <button type="button" className="planned-all" onClick={() => add(planned)}>Добавить все {planned.length}</button>}
             </div>
           )}
-          {!items.length && <p className="muted small">{onNewItem ? 'Справочник пуст. Добавьте первую позицию.' : 'Справочник пуст. Попросите руководителя или администратора добавить продукцию.'}</p>}
+          {!readOnly && <button type="button" className="add-line" onClick={() => setPicking({ replace: null })}><Icon name="plus" />Добавить товар</button>}
         </section>
       )}
 
       {!data.noActivity && (
-        <section className="card">
-          <h3>Брак и сырьё</h3>
-          <div className="row-2">
-            <NumberInput label="Брак, шт." value={data.defectPieces} disabled={readOnly}
-              onChange={defectPieces => set({ defectPieces })} hint="0, если брака не было" />
-            <NumberInput label="Сырьё в производство" scale={3} suffix="кг" value={data.rawUsedG} disabled={readOnly}
-              onChange={rawUsedG => set({ rawUsedG })} hint="Общий расход за день" />
+        <section className="card form-card">
+          <h2 className="sr-only">Брак и сырьё</h2>
+          <div className={`fact-row${showMissing && data.defectPieces === null ? ' qty-missing' : ''}`}>
+            <div><strong>Брак, шт.</strong>
+              <span className="muted small">{data.defectPieces === null ? 'если брака не было, поставьте 0' : defectPct !== null ? `${defectPct.toLocaleString('ru-RU', { maximumFractionDigits: 1 })}% от выпуска` : ' '}</span>
+              {!readOnly && data.defectPieces === null && <button type="button" className="link-button small" onClick={() => set({ defectPieces: 0 })}>Брака не было</button>}
+            </div>
+            <NumberInput label="Брак, шт." hideLabel stepper zero value={data.defectPieces} disabled={readOnly} onChange={defectPieces => set({ defectPieces })} placeholder="0" />
+          </div>
+          <div className={`fact-row${showMissing && data.rawUsedG === null ? ' qty-missing' : ''}`}>
+            <div><strong>Сырьё в работу, кг</strong>
+              <span className="muted small">{issued ? `склад выдал ${formatGramsAsKg(issued.grams)}${issued.approved ? '' : ' (ещё не проверено)'}` : 'сколько сырья ушло за день'}</span>
+              {!readOnly && issued && issued.grams > 0 && data.rawUsedG !== issued.grams && <button type="button" className="link-button small" onClick={() => set({ rawUsedG: issued.grams })}>Поставить {formatGramsAsKg(issued.grams)}</button>}
+            </div>
+            <NumberInput label="Сырьё в работу, кг" hideLabel stepper zero step={5000} scale={3} value={data.rawUsedG} disabled={readOnly} onChange={rawUsedG => set({ rawUsedG })} placeholder="0" />
           </div>
         </section>
       )}
 
-      <Field label="Комментарий" htmlFor={noteId}>
-        <textarea id={noteId} rows={2} value={data.note ?? ''} disabled={readOnly} maxLength={2000}
-          onChange={e => set({ note: e.target.value || null })} />
-      </Field>
-
-      {!data.noActivity && data.lines.length > 0 && (
-        <div className="summary">
-          <div><span className="muted">Итого выпуск</span><strong>{hasBoxes
-            ? totals.boxes > 0 ? formatPackagingCount(totals.boxes, 'box') : '—'
-            : totals.complete && totals.pieces !== null ? `${formatCount(totals.pieces)} шт.` : '—'}</strong></div>
-          {hasBoxes && <div><span className="muted">Пачек в коробках</span><strong>{totals.complete ? formatPackagingCount(totals.packs, 'pack') : '—'}</strong></div>}
-          {hasBoxes && hasOtherUnits && <div><span className="muted">Остальной выпуск</span><strong>{totals.complete && totals.pieces !== null ? `${formatCount(totals.pieces - totals.packs)} шт.` : '—'}</strong></div>}
-          <div><span className="muted">Вес нетто</span><strong>{totals.complete && totals.withoutWeight === 0 ? formatMgAsKg(totals.weightMg) : '—'}</strong></div>
-          {totals.withoutWeight > 0 && <p className="muted small">Для некоторых позиций в справочнике требуется указать массу.</p>}
-        </div>
+      {picking && (
+        <ItemPicker title={picking.replace ? 'Выберите другой товар' : 'Добавить товар'} items={items} inReport={inReport} plan={plan} replace={!!picking.replace}
+          newLabel="Новый товар" onClose={() => setPicking(null)} onNew={onNewItem && (() => { setPicking(null); onNewItem(); })}
+          onPick={i => {
+            const line = data.lines.find(l => l.id === picking.replace);
+            if (!line) { add([i]); return; }
+            const same = !isProductionBoxUnit(line.unit) && i.units.some(u => u.unit === line.unit);
+            setLine(line.id, { itemId: i.id, ...(same ? { unit: line.unit, piecesPerUnit: undefined } : boxLine(i)) });
+            setPicking(null);
+          }} />
       )}
     </div>
   );

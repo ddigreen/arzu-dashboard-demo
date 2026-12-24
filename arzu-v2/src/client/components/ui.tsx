@@ -55,8 +55,8 @@ export function Skeleton({ kind }: { kind: 'overview' | 'list' | 'form' }) {
   );
 }
 
-export function Field({ label, hint, error, children, htmlFor }: {
-  label: string; hint?: ReactNode; error?: string | null; children: ReactNode; htmlFor?: string;
+export function Field({ label, hint, error, children, htmlFor, hideLabel }: {
+  label: string; hint?: ReactNode; error?: string | null; children: ReactNode; htmlFor?: string; hideLabel?: boolean;
 }) {
   const message = error ? <span className="field-error">{error}</span> : hint ? <span className="field-hint">{hint}</span> : null;
   if (!htmlFor) {
@@ -71,7 +71,7 @@ export function Field({ label, hint, error, children, htmlFor }: {
   }
   return (
     <div className={`field${error ? ' field-invalid' : ''}`}>
-      <label className="field-label" htmlFor={htmlFor}>{label}</label>
+      <label className={hideLabel ? 'sr-only' : 'field-label'} htmlFor={htmlFor}>{label}</label>
       {children}
       {message}
     </div>
@@ -82,11 +82,17 @@ export function Field({ label, hint, error, children, htmlFor }: {
  * Text input for exact decimals. Keeps what the person typed ("45," while typing)
  * and reports a value only when it parses. Empty = unknown (null), not zero.
  */
-export function NumberInput({ value, onChange, scale = 0, label, hint, suffix, disabled, placeholder, stepper }: {
+export function NumberInput({ value, onChange, scale = 0, label, hint, suffix, disabled, placeholder, stepper, step = 1, zero, hideLabel }: {
   value: number | null; onChange: (v: number | null) => void; scale?: number; label: string; hint?: ReactNode;
   suffix?: string; disabled?: boolean; placeholder?: string;
-  /** Big − and + buttons around a whole-number field (counting boxes on a phone). */
+  /** Big − and + buttons around the field (counting on a phone). */
   stepper?: boolean;
+  /** How much one tap changes, in the stored units (grams for kilograms with scale 3). */
+  step?: number;
+  /** − stops at an explicit 0 (no defects) instead of an empty field (not filled in). */
+  zero?: boolean;
+  /** The name of the field is already written next to it: keep it for screen readers only. */
+  hideLabel?: boolean;
 }) {
   const id = useId();
   const [text, setText] = useState(scaledToInput(value, scale));
@@ -99,12 +105,16 @@ export function NumberInput({ value, onChange, scale = 0, label, hint, suffix, d
     if (current !== value) setText(scaledToInput(value, scale));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
+  const nudge = (by: number) => {
+    const sum = (value ?? 0) + by;
+    const next = sum > 0 ? sum : zero ? 0 : null;
+    setError(null); setText(scaledToInput(next, scale)); onChange(next);
+  };
   return (
-    <Field label={label} hint={hint} error={error} htmlFor={id}>
+    <Field label={label} hint={hint} error={error} htmlFor={id} hideLabel={hideLabel}>
       <div className={stepper ? 'stepper' : undefined}>
       {stepper && (
-        <button type="button" className="stepper-btn" disabled={disabled || !value} aria-label={`Меньше: ${label}`}
-          onClick={() => { const next = value && value > 1 ? value - 1 : null; setError(null); setText(scaledToInput(next, scale)); onChange(next); }}>−</button>
+        <button type="button" className="stepper-btn" disabled={disabled || (zero ? value === 0 : !value)} aria-label={`Меньше: ${label}`} onClick={() => nudge(-step)}>−</button>
       )}
       <div className="input-suffix">
         <input
@@ -124,8 +134,7 @@ export function NumberInput({ value, onChange, scale = 0, label, hint, suffix, d
         {suffix && <span className="suffix">{suffix}</span>}
       </div>
       {stepper && (
-        <button type="button" className="stepper-btn" disabled={disabled} aria-label={`Больше: ${label}`}
-          onClick={() => { const next = (value ?? 0) + 1; setError(null); setText(scaledToInput(next, scale)); onChange(next); }}>+</button>
+        <button type="button" className="stepper-btn" disabled={disabled} aria-label={`Больше: ${label}`} onClick={() => nudge(step)}>+</button>
       )}
       </div>
     </Field>

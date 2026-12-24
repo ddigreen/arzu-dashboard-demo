@@ -180,6 +180,33 @@ export interface DayStatus {
   }>;
 }
 
+/**
+ * How far each daily department got on every day of a period: the director's «Отчёты по дням» and the
+ * row of days in the employee's window. Only days that have a report are listed.
+ */
+export interface CalendarDay {
+  date: string;
+  status: 'draft' | 'submitted' | 'returned' | 'approved';
+  noActivity: boolean;
+  /** An unfinished correction next to the approved report. */
+  correction: 'draft' | 'submitted' | 'returned' | null;
+}
+
+export interface ReportCalendar {
+  from: string;
+  to: string;
+  depts: Array<{ dept: Dept; days: CalendarDay[] }>;
+}
+
+/** Hints for filling in one day: the plan in force and what the neighbouring department reported. */
+export interface DayContext {
+  plan: { dailyPieces: number; lines: PlanLine[] } | null;
+  /** For production: raw material the warehouse says it issued to the shop floor that day. */
+  issued: { grams: number; approved: boolean } | null;
+  /** For the warehouse: raw material production says it used that day. */
+  used: { grams: number; approved: boolean } | null;
+}
+
 /** What the daily form needs for one department and date. */
 export interface DayView {
   dept: Dept;
@@ -290,6 +317,8 @@ export interface SalesByItem {
   unpricedPieces: number;
   /** Average price per piece over lines that have both a quantity and a sum. */
   priceTiyn: number | null;
+  /** Version of the product photo, null when there is none. */
+  photo: string | null;
 }
 
 export interface SalesMetrics {
@@ -417,13 +446,17 @@ export interface AccessLink {
   login: string;
 }
 
+export interface Reminder { dept: Dept; status: 'missing' | 'draft' | 'returned' }
+
 export interface Pulse {
   queue: number;
   changedAt: string | null;
   /** "Забыли пароль?" requests waiting for the director or the administrator. */
   requests: number;
+  /** The company's date now: a page left open overnight learns that a new day has begun. */
   today: string;
-  reminders: Array<{ dept: Dept; status: 'missing' | 'draft' | 'returned' }>;
+  /** The employee's own daily reports for today that are not sent yet or were returned. */
+  reminders: Reminder[];
 }
 
 // ---------------- tasks ----------------

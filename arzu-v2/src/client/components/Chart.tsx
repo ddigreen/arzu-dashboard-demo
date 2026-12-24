@@ -9,18 +9,18 @@ echarts.use([BarChart, LineChart, DataZoomComponent, GridComponent, LegendCompon
 
 export const COLORS = {
   blue: '#2f5fe0',
-  violet: '#7b5ae0',
-  gold: '#b8892f',
+  orange: '#f47230',
   graphite: '#1d2127',
-  grid: '#e6e9ef',
-  muted: '#6b7380',
+  grid: '#eceef1',
+  axis: '#c9cdd4',
+  muted: '#6b7280',
 };
 
 // Charts are drawn on a canvas, so CSS variables do not reach them: in the dark theme the same
 // palette is swapped for lighter equivalents here.
 const DARK: Record<string, string> = {
-  [COLORS.blue]: '#5b84f5', [COLORS.violet]: '#9b82f0', [COLORS.gold]: '#d6a84c',
-  [COLORS.graphite]: '#d5dbe4', [COLORS.grid]: '#2b313b', [COLORS.muted]: '#98a1b0',
+  [COLORS.blue]: '#5b84f5', [COLORS.orange]: '#e76624',
+  [COLORS.graphite]: '#d5dbe4', [COLORS.grid]: '#232731', [COLORS.axis]: '#3a404b', [COLORS.muted]: '#969ca7',
 };
 
 /** A palette colour as it should look in the current theme (also for legend swatches). */
@@ -57,7 +57,7 @@ export function Chart({ option, height = 280, onPick, label, zoom = false }: {
     instance.getZr().on('click', event => {
       const point = [event.offsetX, event.offsetY];
       if (!instance.containPixel('grid', point)) return;
-      const [index] = instance.convertFromPixel({ seriesIndex: 0 }, point) as number[];
+      const index = instance.convertFromPixel({ xAxisIndex: 0 }, event.offsetX) as number;
       if (Number.isFinite(index)) pick.current?.(Math.round(index));
     });
     const observer = new ResizeObserver(() => instance.resize());
@@ -74,7 +74,7 @@ export function Chart({ option, height = 280, onPick, label, zoom = false }: {
     chart.current?.setOption({
       animation: !reduce,
       ...(themed(option, theme) as object),
-      ...(tooltip && dark ? { tooltip: { ...tooltip, backgroundColor: '#20252c', borderColor: '#3a424e', textStyle: { color: '#e7eaf0' } } } : {}),
+      ...(tooltip && dark ? { tooltip: { ...tooltip, backgroundColor: '#1f232b', borderColor: '#353b46', textStyle: { color: '#e8eaed' } } } : {}),
       ...(zoom ? {
         grid: { ...grid, bottom: 64 },
         dataZoom: [

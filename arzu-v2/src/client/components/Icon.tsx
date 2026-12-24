@@ -26,6 +26,17 @@ const PATHS = {
   trash: 'M4 7h16 M10 11v6 M14 11v6 M6 7l1 13h10l1-13 M9 7V4h6v3',
   search: 'M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14z M21 21l-5-5',
   inbox: 'M3 13h5l2 3h4l2-3h5 M5 5h14l2 8v6H3v-6l2-8z',
+  home: 'M3 11l9-8 9 8 M5 10v10h14V10 M10 20v-6h4v6',
+  factory: 'M3 21V10l6 4v-4l6 4V6l6 4v11z M3 21h18 M8 17h2 M14 17h2',
+  cart: 'M3 4h2l2.4 11h11.2L21 8H6.2 M9 20h.01 M18 20h.01',
+  book: 'M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3V4z M4 17a3 3 0 0 1 3-3h11',
+  tag: 'M3 12V4h8l10 10-8 8L3 12z M7.5 8.5h.01',
+  user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1',
+  left: 'M15 6l-6 6 6 6',
+  right: 'M9 6l6 6-6 6',
+  done: 'M5 12l5 5L19 7',
+  send: 'M4 12l16-8-6 16-3-7-7-1z',
+  comment: 'M4 5h16v11H9l-5 4V5z',
   list: 'M9 6h12 M9 12h12 M9 18h12 M4 6h.01 M4 12h.01 M4 18h.01',
 } as const;
 

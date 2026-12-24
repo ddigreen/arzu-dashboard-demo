@@ -937,3 +937,83 @@ describe('several days at once (loaded from Excel)', () => {
     expect(m.sales.days.map((d: { revenueTiyn: number | null }) => d.revenueTiyn)).toEqual([100_000, 100_000]);
   });
 });
+
+describe('employee window and report calendar', () => {
+  it('shows each person only their departments, with drafts, returns, days without work and open corrections', async () => {
+    const t = await team();
+    const item = await product(t.director);
+    const [d1, d2, d3] = [addDays(today, -1), addDays(today, -2), addDays(today, -3)];
+    await approvedProduction(t, d3, item.id, 5);
+    await approved(t.worker, t.director, 'production', d2, { noActivity: true, note: null, defectPieces: 0, rawUsedG: 0, lines: [] });
+    const sent = await draft(t.worker, 'production', d1, productionData(item.id, 2));
+    const s = await t.worker.post(`/reports/${sent.body.id}/submit`, { baseVersion: sent.body.version });
+    await t.director.post(`/reports/${sent.body.id}/return`, { baseVersion: s.body.version, reason: 'Пересчитайте коробки' });
+    await draft(t.worker, 'production', today, productionData(item.id, null));
+
+    const range = `/report-calendar?from=${addDays(today, -4)}&to=${today}`;
+    const days = async (c: Client) => {
+      const res = await c.get(range);
+      expect(res.status).toBe(200);
+      return Object.fromEntries(res.body.depts.map((d: { dept: string; days: unknown[] }) => [d.dept, d.days])) as Record<string, Array<Record<string, unknown>>>;
+    };
+    let mine = await days(t.worker);
+    expect(Object.keys(mine)).toEqual(['production']);
+    expect(mine.production.map(d => [d.date, d.status, d.noActivity])).toEqual([
+      [d3, 'approved', false], [d2, 'approved', true], [d1, 'returned', false], [today, 'draft', false],
+    ]);
+
+    // A correction keeps the accepted numbers in place and is shown next to them.
+    await t.worker.post(`/days/production/${d3}/correction`, { reason: 'Ошиблись в коробках' });
+    mine = await days(t.worker);
+    expect(mine.production[0]).toMatchObject({ date: d3, status: 'approved', correction: 'draft' });
+
+    expect(Object.keys(await days(t.director)).sort()).toEqual(['finance', 'production', 'sales', 'warehouse']);
+    expect(Object.keys(await days(t.finance))).toEqual(['finance']);
+    expect((await t.admin.get(range)).status).toBe(403);
+    expect((await h.anonymous().get(range)).status).toBe(401);
+    expect((await t.worker.get(`/report-calendar?from=${today}&to=${d3}`)).status).toBe(400);
+  });
+
+  it('gives production the plan and what the warehouse issued, and the warehouse what production used', async () => {
+    const t = await team();
+    const sklad = await h.user('sklad', [{ permission: 'enter', dept: 'warehouse' }], 'Бауыржан');
+    const item = await product(t.director, 300_000, 'Arzu Жайма');
+    const flour = (await t.director.post('/items', { kind: 'material', name: 'Мука', variant: null, sku: null, mgPerPiece: null, minStockG: null, units: [] })).body;
+    const day = addDays(today, -1);
+    const ctx = async (c: Client, dept: string, date = day) => c.get(`/days/${dept}/${date}/context`);
+
+    expect((await ctx(t.worker, 'production')).body).toEqual({ plan: null, issued: null, used: null });
+    await t.director.put('/settings/plan', { effectiveFrom: day, lines: [{ itemId: item.id, dailyPieces: 600 }] });
+    const issue = await draft(sklad, 'warehouse', day, { noActivity: false, note: null, lines: [{ id: lid(), itemId: flour.id, receivedG: null, issuedG: 300_000, countedG: null }] });
+    // An unfinished draft of a colleague is not quoted.
+    expect((await ctx(t.worker, 'production')).body.issued).toBeNull();
+    const sent = await sklad.post(`/reports/${issue.body.id}/submit`, { baseVersion: issue.body.version });
+    let c = (await ctx(t.worker, 'production')).body;
+    expect(c.plan).toMatchObject({ dailyPieces: 600, lines: [{ itemId: item.id, dailyPieces: 600 }] });
+    expect(c.issued).toEqual({ grams: 300_000, approved: false });
+    await t.director.post(`/reports/${issue.body.id}/approve`, { baseVersion: sent.body.version });
+    expect((await ctx(t.worker, 'production')).body.issued).toEqual({ grams: 300_000, approved: true });
+    // The plan starts on its own date.
+    expect((await ctx(t.worker, 'production', addDays(day, -1))).body.plan).toBeNull();
+
+    await approved(t.worker, t.director, 'production', day, productionData(item.id, 5, { rawUsedG: 280_000 }));
+    c = (await ctx(sklad, 'warehouse')).body;
+    expect(c).toMatchObject({ plan: null, issued: null, used: { grams: 280_000, approved: true } });
+
+    expect((await ctx(sklad, 'production')).status).toBe(403);
+    expect((await ctx(t.worker, 'warehouse')).status).toBe(403);
+    expect((await ctx(t.worker, 'production', 'вчера')).status).toBe(400);
+  });
+
+  it('keeps the opening cash balance away from the shop floor', async () => {
+    const t = await team();
+    expect((await t.director.put('/settings/opening', { date: today, amountTiyn: 5_000_000_00 })).status).toBe(200);
+    expect((await t.director.get('/settings')).body.openings).toHaveLength(1);
+    expect((await t.worker.get('/settings')).body.openings).toEqual([]);
+  });
+
+  it('tells an open page which day it is now', async () => {
+    const t = await team();
+    expect((await t.worker.get('/pulse')).body).toMatchObject({ today });
+  });
+});

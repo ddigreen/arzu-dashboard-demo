@@ -25,40 +25,38 @@ export function ReportPhotos({ photos, editable, ensureReport, onChanged }: {
 
   return (
     <section className="card photos" data-guide="report-documents">
-      <div className="card-head">
-        <h3>Фото документов</h3>
+      <div className="panel-head"><h2>Фото документа</h2>{editable && <span className="muted small">до {MAX_PHOTOS} фото, необязательно</span>}</div>
+      <ul className="photo-grid">
+        {photos.map((p, i) => (
+          <li key={p.id}>
+            <button type="button" onClick={() => setViewing(p)} aria-label={`Открыть фото ${i + 1}`}>
+              <img src={`/api/photos/${p.id}`} alt={`Фото ${i + 1}`} loading="lazy" />
+            </button>
+          </li>
+        ))}
         {editable && photos.length < MAX_PHOTOS && (
-          <label className={`btn btn-small${busy ? ' btn-disabled' : ''}`}>
-            <Icon name="camera" />{busy ? 'Загружаем…' : 'Добавить фото'}
-            <input type="file" accept="image/*" className="sr-only" disabled={busy} onChange={async e => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              if (!file || !ensureReport) return;
-              setBusy(true); setError(null);
-              try {
-                const blob = await shrinkImage(file, 1600, { quality: 0.72 });
-                const id = await ensureReport();
-                if (!id) throw new Error('Нет связи с сервером. Фото можно добавить, когда появится интернет.');
-                const added = await api.upload<ReportPhoto>(`/reports/${id}/photos`, blob);
-                onChanged?.([...photos, added]);
-              } catch (err) { setError(errorText(err)); }
-              setBusy(false);
-            }} />
-          </label>
+          <li>
+            <label className={`photo-add${busy ? ' btn-disabled' : ''}`}>
+              <Icon name="camera" /><span>{busy ? 'Загружаем…' : photos.length ? 'Ещё фото' : 'Снять фото'}</span>
+              <input type="file" accept="image/*" className="sr-only" disabled={busy} onChange={async e => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file || !ensureReport) return;
+                setBusy(true); setError(null);
+                try {
+                  const blob = await shrinkImage(file, 1600, { quality: 0.72 });
+                  const id = await ensureReport();
+                  if (!id) throw new Error('Нет связи с сервером. Фото можно добавить, когда появится интернет.');
+                  const added = await api.upload<ReportPhoto>(`/reports/${id}/photos`, blob);
+                  onChanged?.([...photos, added]);
+                } catch (err) { setError(errorText(err)); }
+                setBusy(false);
+              }} />
+            </label>
+          </li>
         )}
-      </div>
-      {editable && !photos.length && <p className="muted small">Накладная, акт или другой документ дня — до {MAX_PHOTOS} фото. Снимок уменьшается на телефоне перед отправкой.</p>}
-      {photos.length > 0 && (
-        <ul className="photo-grid">
-          {photos.map((p, i) => (
-            <li key={p.id}>
-              <button type="button" onClick={() => setViewing(p)} aria-label={`Открыть фото ${i + 1}`}>
-                <img src={`/api/photos/${p.id}`} alt={`Фото ${i + 1}`} loading="lazy" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      </ul>
+      {editable && !photos.length && <p className="muted small">Накладная, журнал смены или акт. Можно снять камерой или выбрать из галереи.</p>}
       {error && <Banner tone="error">{error}</Banner>}
       {viewing && (
         <Modal title="Фото документа" onClose={() => setViewing(null)} full footer={editable ? (

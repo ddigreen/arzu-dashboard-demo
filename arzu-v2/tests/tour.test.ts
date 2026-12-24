@@ -46,6 +46,14 @@ describe('guided tour geometry', () => {
       .toEqual({ left: 12, top: 12, placement: 'sheet' });
   });
 
+  it('moves the sheet above a target at the bottom of a phone, such as the menu or the submit button', () => {
+    const phone = { width: 390, height: 844 };
+    expect(positionGuide({ left: 0, top: 780, width: 390, height: 64 }, { width: 366, height: 280 }, phone))
+      .toEqual({ left: 12, top: 488, placement: 'top' });
+    // A tall section keeps the sheet at the bottom: there is no room above it.
+    expect(positionGuide({ left: 0, top: 90, width: 390, height: 754 }, { width: 366, height: 280 }, phone).placement).toBe('sheet');
+  });
+
   it('centers a targetless card and keeps controls visible when a large section fills the screen', () => {
     expect(positionGuide(null, { width: 380, height: 280 }, { width: 1280, height: 800 }))
       .toEqual({ left: 450, top: 260, placement: 'center' });

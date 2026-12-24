@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { Me } from '../shared/types';
+import type { Me, Reminder } from '../shared/types';
 
 export interface SessionValue {
   me: Me;
@@ -9,6 +9,8 @@ export interface SessionValue {
   queue: number;
   /** "Забыли пароль?" requests the director or the administrator can answer. */
   requests: number;
+  /** The person's own daily reports for today that are not sent yet or were returned. */
+  reminders: Reminder[];
   refreshPulse: () => void;
   /** Updates the signed-in person after a profile change (photo, password). */
   updateMe: (patch: Partial<Me>) => void;

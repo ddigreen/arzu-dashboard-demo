@@ -16,10 +16,10 @@ import { canReadReports } from '../shared/depts';
 import { authenticate, login, logout } from './auth';
 import { createItem, deleteItemPhoto, listItems, loadItemPhoto, saveItemPhoto, updateItem } from './catalog';
 import { type AppEnv, ApiError, badRequest, forbidden, notFound } from './core';
-import { listSettings, metrics, setOpening, setPlan, stockBefore } from './metrics';
+import { dayContext, listSettings, metrics, setOpening, setPlan, stockBefore } from './metrics';
 import {
-  dayStatus, discardCorrection, getDay, history, listReports, loadReport, previousReport, pulse, review, reviewQueue, saveDraft, startCorrection,
-  submit,
+  dayStatus, discardCorrection, getDay, history, listReports, loadReport, previousReport, pulse, reportCalendar, review, reviewQueue, saveDraft,
+  startCorrection, submit,
 } from './reports';
 import { changeOwnPassword, deleteAvatar, endOtherSessions, loadAvatar, requestPasswordReset, saveAvatar } from './profile';
 import { addPhoto, deletePhoto, loadPhoto } from './photos';
@@ -133,6 +133,12 @@ app.post('/days/:dept/:date/correction', async c =>
   c.json(await startCorrection(c.env.DB, c.get('user'), c.req.param('dept'), c.req.param('date'), await body(c, correctionBodySchema)), 201));
 app.get('/days/:dept/:date/previous', async c =>
   c.json({ report: await previousReport(c.env.DB, c.get('user'), c.req.param('dept'), c.req.param('date')) }));
+app.get('/days/:dept/:date/context', async c =>
+  c.json(await dayContext(c.env.DB, c.get('user'), c.req.param('dept'), c.req.param('date'))));
+app.get('/report-calendar', async c => {
+  const t = today(c);
+  return c.json(await reportCalendar(c.env.DB, c.get('user'), c.req.query('from') ?? t, c.req.query('to') ?? t));
+});
 app.get('/day-status', async c => c.json(await dayStatus(c.env.DB, c.get('user'), c.req.query('date') ?? today(c))));
 // Photos of documents attached to a report.
 app.put('/reports/:id/photos', async c => c.json(await addPhoto(c.env.DB, c.get('user'), c.req.param('id'), await c.req.arrayBuffer()), 201));
@@ -185,16 +191,16 @@ app.get('/metrics', async c => {
   return c.json(await metrics(c.env.DB, c.get('user'), c.req.query('from') ?? t, c.req.query('to') ?? t));
 });
 app.get('/warehouse/stock', async c => c.json(await stockBefore(c.env.DB, c.get('user'), c.req.query('date') ?? today(c))));
-app.get('/settings', async c => c.json(await listSettings(c.env.DB)));
+app.get('/settings', async c => c.json(await listSettings(c.env.DB, c.get('user'))));
 app.put('/settings/plan', async c => {
   const b = await body(c, planBodySchema);
   await setPlan(c.env.DB, c.get('user'), b);
-  return c.json(await listSettings(c.env.DB));
+  return c.json(await listSettings(c.env.DB, c.get('user')));
 });
 app.put('/settings/opening', async c => {
   const b = await body(c, openingBodySchema);
   await setOpening(c.env.DB, c.get('user'), b.date, b.amountTiyn);
-  return c.json(await listSettings(c.env.DB));
+  return c.json(await listSettings(c.env.DB, c.get('user')));
 });
 
 // ---- tasks ----

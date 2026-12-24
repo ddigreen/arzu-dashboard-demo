@@ -17,7 +17,10 @@ function chosen(): Theme | null {
 export const currentTheme = (): Theme => chosen() ?? (system().matches ? 'dark' : 'light');
 
 function apply() {
-  document.documentElement.dataset.theme = currentTheme();
+  const theme = currentTheme();
+  document.documentElement.dataset.theme = theme;
+  // The phone's own bar above the site takes the colour of the top menu.
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#171a20' : '#ffffff');
   window.dispatchEvent(new Event(EVENT));
 }
 

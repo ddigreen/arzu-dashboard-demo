@@ -34,7 +34,7 @@ export function spotlightRect(rect: GuideRect, viewport: Viewport, padding = 6):
   return { left, top, width: right - left, height: bottom - top };
 }
 
-/** Place the explanation beside its target where possible; phones use a bottom sheet. */
+/** Place the explanation beside its target where possible; phones use a bottom sheet, or the space above a target at the bottom. */
 export function positionGuide(rect: GuideRect | null, card: Viewport, viewport: Viewport): GuidePosition {
   const margin = viewport.width <= 700 ? 12 : 16;
   // The card also has CSS max-width/max-height. These limits keep its origin usable while measuring.
@@ -49,6 +49,11 @@ export function positionGuide(rect: GuideRect | null, card: Viewport, viewport: 
     return { left: fitLeft((viewport.width - width) / 2), top: fitTop((viewport.height - height) / 2), placement: 'center' };
   }
   if (viewport.width <= 700) {
+    const above = rect.top - height - margin;
+    const covered = rect.top + rect.height > viewport.height - height - margin;
+    if (covered && above >= topEdge) {
+      return { left: fitLeft((viewport.width - width) / 2), top: above, placement: 'top' };
+    }
     return { left: fitLeft((viewport.width - width) / 2), top: fitTop(viewport.height - height - margin), placement: 'sheet' };
   }
 

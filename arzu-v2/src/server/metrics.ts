@@ -1,4 +1,4 @@
-import { can, isAdmin, isCompanyReviewer } from '../shared/depts';
+import { DEPTS, can, canReadReports, isAdmin, isCompanyReviewer, type Dept } from '../shared/depts';
 import { MIN_DATE, addDays, isIsoDate } from '../shared/dates';
 import type { z } from 'zod';
 import {
@@ -6,9 +6,9 @@ import {
   type WarehouseMove, financeMetrics, planByItem, productionMetrics, rawMaterialCheck, salesMetrics, warehouseMetrics,
 } from '../shared/metrics';
 import type { planBodySchema } from '../shared/schemas';
-import type { CashOpening, Metrics, PlanEntry, PlanLine, SalesByItem, WarehouseMetrics } from '../shared/types';
+import type { CashOpening, DayContext, Metrics, PlanEntry, PlanLine, SalesByItem, WarehouseMetrics } from '../shared/types';
 import { getItems } from './catalog';
-import { type SessionUser, badRequest, eventStatement, forbidden, nowIso } from './core';
+import { type SessionUser, badRequest, eventStatement, forbidden, notFound, nowIso } from './core';
 
 const MAX_RANGE_DAYS = 400;
 
@@ -107,7 +107,8 @@ async function salesByItem(db: D1Database, from: string, to: string): Promise<Sa
        -- had one revenue sum per day, so their product lines carry no amount).
        SUM(CASE WHEN l.amount_tiyn IS NOT NULL THEN l.pieces END) AS priced_pieces,
        SUM(CASE WHEN l.pieces IS NOT NULL THEN l.amount_tiyn END) AS priced_revenue,
-       SUM(CASE WHEN l.amount_tiyn IS NULL THEN l.pieces END) AS unpriced_pieces
+       SUM(CASE WHEN l.amount_tiyn IS NULL THEN l.pieces END) AS unpriced_pieces,
+       (SELECT updated_at FROM item_photos WHERE item_id = l.item_id) AS photo
      FROM sales_lines l JOIN reports r ON r.id = l.report_id
      WHERE r.dept = 'sales' AND r.status = 'approved' AND r.date BETWEEN ? AND ?
      GROUP BY l.item_id ORDER BY revenue DESC LIMIT 12`,
@@ -119,6 +120,7 @@ async function salesByItem(db: D1Database, from: string, to: string): Promise<Sa
       pieces: (r.pieces as number) ?? 0, weightMg: (r.weight_mg as number | null) ?? null, revenueTiyn: (r.revenue as number) ?? 0,
       unpricedPieces: (r.unpriced_pieces as number | null) ?? 0,
       priceTiyn: pricedPieces > 0 ? Math.round(((r.priced_revenue as number | null) ?? 0) / pricedPieces) : null,
+      photo: (r.photo as string | null) ?? null,
     };
   });
 }
@@ -162,6 +164,47 @@ export async function stockBefore(db: D1Database, user: SessionUser, date: strin
   const previous = addDays(date, -1);
   const ledger = await warehouseLedger(db, previous, previous);
   return { asOf: previous, materials: ledger.materials };
+}
+
+/**
+ * Hints for the daily form. Production sees the plan in force that day and how much raw material the
+ * warehouse issued to it; the warehouse sees how much production says it used. Only sent or approved
+ * reports are quoted: a colleague's unfinished draft would be a wrong hint.
+ */
+export async function dayContext(db: D1Database, user: SessionUser, dept: string, date: string): Promise<DayContext> {
+  if (!(DEPTS as readonly string[]).includes(dept)) throw notFound('Участок не найден.');
+  if (!canReadReports(user.grants, dept as Dept)) throw forbidden();
+  if (!isIsoDate(date)) throw badRequest('Некорректная дата.');
+  const empty: DayContext = { plan: null, issued: null, used: null };
+  if (dept === 'production') {
+    const [plans, lines, issued] = await db.batch([
+      db.prepare('SELECT effective_from AS effectiveFrom, daily_pieces AS dailyPieces FROM plans WHERE effective_from <= ? ORDER BY effective_from DESC LIMIT 1').bind(date),
+      db.prepare(`${PLAN_LINES_SQL} WHERE pl.effective_from = (SELECT MAX(effective_from) FROM plans WHERE effective_from <= ?) ORDER BY pl.position`).bind(date),
+      db.prepare(`SELECT r.status, SUM(l.issued_g) AS grams FROM reports r JOIN warehouse_lines l ON l.report_id = r.id
+        WHERE r.dept = 'warehouse' AND r.date = ? AND r.status IN ('submitted', 'approved') AND l.issued_g IS NOT NULL
+        GROUP BY r.id ORDER BY CASE r.status WHEN 'approved' THEN 0 ELSE 1 END LIMIT 1`).bind(date),
+    ]);
+    const plan = plans.results[0] as unknown as PlanRow | undefined;
+    const wh = issued.results[0] as unknown as { status: string; grams: number } | undefined;
+    return {
+      ...empty,
+      plan: plan?.dailyPieces ? {
+        dailyPieces: plan.dailyPieces,
+        lines: (lines.results as unknown as PlanLineDbRow[]).map(r => ({
+          itemId: r.itemId, label: lineLabel(r), dailyPieces: r.dailyPieces, mgPerPiece: r.mgPerPiece, photo: r.photo,
+        })),
+      } : null,
+      issued: wh ? { grams: wh.grams, approved: wh.status === 'approved' } : null,
+    };
+  }
+  if (dept === 'warehouse') {
+    const row = await db.prepare(
+      `SELECT status, raw_used_g AS grams FROM reports WHERE dept = 'production' AND date = ? AND status IN ('submitted', 'approved')
+         AND no_activity = 0 AND raw_used_g IS NOT NULL ORDER BY CASE status WHEN 'approved' THEN 0 ELSE 1 END LIMIT 1`,
+    ).bind(date).first<{ status: string; grams: number }>();
+    return { ...empty, used: row ? { grams: row.grams, approved: row.status === 'approved' } : null };
+  }
+  return empty;
 }
 
 export function checkRange(from: string, to: string) {
@@ -210,7 +253,8 @@ export async function metrics(db: D1Database, user: SessionUser, from: string, t
 export const mayPlan = (u: SessionUser) => isAdmin(u.grants) || isCompanyReviewer(u.grants);
 export const mayOpening = (u: SessionUser) => mayPlan(u) || can(u.grants, 'review', 'finance');
 
-export async function listSettings(db: D1Database) {
+/** The plan is for everyone; opening cash balances only for people who may see the company's money. */
+export async function listSettings(db: D1Database, user: SessionUser) {
   const [plans, lines, openings] = await db.batch([
     db.prepare(`SELECT p.effective_from AS effectiveFrom, p.daily_pieces AS dailyPieces, u.name AS setByName, p.set_at AS setAt
       FROM plans p LEFT JOIN users u ON u.id = p.set_by ORDER BY p.effective_from DESC`),
@@ -225,7 +269,7 @@ export async function listSettings(db: D1Database) {
   }
   return {
     plans: (plans.results as unknown as Omit<PlanEntry, 'lines'>[]).map(p => ({ ...p, lines: byVersion.get(p.effectiveFrom) ?? [] })) as PlanEntry[],
-    openings: openings.results as unknown as CashOpening[],
+    openings: mayOpening(user) || can(user.grants, 'view', 'finance') ? openings.results as unknown as CashOpening[] : [],
   };
 }
 

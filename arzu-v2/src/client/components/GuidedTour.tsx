@@ -8,18 +8,26 @@ import { Icon } from './Icon';
 
 type Phase = 'preparing' | 'visible' | 'changing' | 'closing';
 interface Run { steps: TourStep[]; index: number; phase: Phase }
-interface Origin { hash: string; x: number; y: number; focus: HTMLElement | null; menuOpen: boolean }
+interface Origin { hash: string; x: number; y: number; focus: HTMLElement | null }
 interface Placement { spotlight: GuideRect | null; left: number; top: number; height: number; side: string }
 
 const FORM_ROUTES = new Set<Route>(['report', 'accounting', 'settings', 'profile']);
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const viewport = () => ({ width: document.documentElement.clientWidth, height: window.visualViewport?.height ?? window.innerHeight });
+/** The menu exists twice, at the top for computers and at the bottom for phones: only the one on screen counts. */
+function visibleTarget(selector: string): HTMLElement | null {
+  for (const element of document.querySelectorAll<HTMLElement>(selector)) {
+    const rect = element.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== 'hidden') return element;
+  }
+  return null;
+}
 const anotherDialog = () => document.querySelector('[aria-modal="true"]:not(.guide-card)');
 
 /** A read-only walkthrough. Forms keep their mounted editor, including incomplete numeric input. */
-export function GuidedTour({ me, routes, route, request, menuOpen, narrow, onMenuChange, onNavigate, onNotice }: {
-  me: Me; routes: readonly Route[]; route: Route | undefined; request: number; menuOpen: boolean; narrow: boolean;
-  onMenuChange: (open: boolean) => void; onNavigate: (route: Route) => void; onNotice: (message: string | null) => void;
+export function GuidedTour({ me, routes, route, request, onNavigate, onNotice }: {
+  me: Me; routes: readonly Route[]; route: Route | undefined; request: number;
+  onNavigate: (route: Route) => void; onNotice: (message: string | null) => void;
 }) {
   const key = guideStorageKey(me);
   const routeSignature = routes.join('|');
@@ -60,7 +68,6 @@ export function GuidedTour({ me, routes, route, request, menuOpen, narrow, onMen
       history.replaceState(history.state, '', window.location.pathname + window.location.search + saved.hash);
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     }
-    onMenuChange(saved.menuOpen);
     frame.current = requestAnimationFrame(() => {
       if (runRef.current) return;
       window.scrollTo({ left: saved.x, top: saved.y, behavior: 'instant' });
@@ -89,7 +96,7 @@ export function GuidedTour({ me, routes, route, request, menuOpen, narrow, onMen
     const available = FORM_ROUTES.has(route) ? steps.filter(step => !step.route || step.route === route) : steps;
     if (!available.length) return;
     origin.current = { hash: window.location.hash, x: window.scrollX, y: window.scrollY,
-      focus: document.activeElement instanceof HTMLElement ? document.activeElement : null, menuOpen };
+      focus: document.activeElement instanceof HTMLElement ? document.activeElement : null };
     expectedRoute.current = route;
     direction.current = 1;
     onNotice(null);
@@ -161,14 +168,17 @@ export function GuidedTour({ me, routes, route, request, menuOpen, narrow, onMen
     if (run?.phase === 'visible' && route !== expectedRoute.current) closeRef.current(false, false);
   }, [route, run?.phase]);
 
+  // Turning a phone or resizing the window may swap the menus: find the target again.
   useEffect(() => {
-    const current = runRef.current;
-    if (current?.phase === 'visible') commit({ ...current, phase: 'preparing' });
-  }, [narrow]);
+    const phone = window.matchMedia('(max-width: 960px)'); // the same width as in shell.css
+    const again = () => { const current = runRef.current; if (current?.phase === 'visible') commit({ ...current, phase: 'preparing' }); };
+    phone.addEventListener('change', again);
+    return () => phone.removeEventListener('change', again);
+  }, []);
 
   function measure() {
     const view = viewport();
-    const height = Math.min(inner.current?.scrollHeight ?? 290, view.height - 24);
+    const height = Math.min((inner.current?.scrollHeight ?? 288) + 2, view.height - 24);
     const width = card.current?.getBoundingClientRect().width ?? Math.min(400, view.width - 24);
     const rect = target.current?.isConnected ? spotlightRect(target.current.getBoundingClientRect(), view) : null;
     const position = positionGuide(rect, { width, height }, view);
@@ -178,7 +188,7 @@ export function GuidedTour({ me, routes, route, request, menuOpen, narrow, onMen
     });
   }
 
-  // Wait for actual anchors, including lazy routes, network responses and the moving phone drawer.
+  // Wait for actual anchors, including lazy routes and network responses.
   useEffect(() => {
     if (!run || run.phase !== 'preparing') return;
     const step = run.steps[run.index];
@@ -186,22 +196,15 @@ export function GuidedTour({ me, routes, route, request, menuOpen, narrow, onMen
     const destination = step.route ?? expectedRoute.current;
     expectedRoute.current = destination;
     if (destination && destination !== route) { onNavigate(destination); return; }
-    const navigationTarget = step.target.includes('nav-') || step.id === 'navigation';
-    onMenuChange(narrow && navigationTarget);
     const deadline = performance.now() + 5000;
     let scrolled = false;
     const find = () => {
       if (serial !== operation.current) return;
-      const element = document.querySelector<HTMLElement>(step.target);
-      const rect = element?.getBoundingClientRect();
-      const drawer = document.querySelector<HTMLElement>('.sidebar')?.getBoundingClientRect();
-      const ready = element && rect && rect.width > 0 && rect.height > 0
-        && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden'
-        && (!navigationTarget || !narrow || drawer && drawer.left >= -0.5);
-      if (ready) {
+      const element = visibleTarget(step.target);
+      if (element) {
         target.current = element;
         if (!scrolled) {
-          element.scrollIntoView({ behavior: reducedMotion() ? 'instant' : 'smooth', block: navigationTarget ? 'nearest' : 'start', inline: 'nearest' });
+          element.scrollIntoView({ behavior: reducedMotion() ? 'instant' : 'smooth', block: element.closest('.topbar, .bottom-nav, .action-bar') ? 'nearest' : 'start', inline: 'nearest' });
           scrolled = true;
         }
         measure();
@@ -221,7 +224,7 @@ export function GuidedTour({ me, routes, route, request, menuOpen, narrow, onMen
     };
     frame.current = requestAnimationFrame(find);
     return () => cancelAnimationFrame(frame.current);
-  }, [run?.index, run?.phase, run?.steps, route, narrow]);
+  }, [run?.index, run?.phase, run?.steps, route]);
 
   useEffect(() => {
     if (run?.phase !== 'visible') return;

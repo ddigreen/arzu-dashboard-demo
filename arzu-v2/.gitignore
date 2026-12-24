@@ -19,3 +19,6 @@ seed/.seed-local.sql
 # Product photos from arzu.com.kz (the company's own pictures; the repository is public) and the SQL made from them
 /seed/arzu-photos/
 /arzu-catalog*.sql
+
+# Design mockups (use product photos; not for the public repository)
+design/

@@ -43,7 +43,7 @@ export function ReviewPage() {
         <div>
           <div className="title-row"><h1>Проверка отчётов</h1><Help>
             <p>Здесь отчёты, которые сотрудники отправили на проверку. Откройте отчёт и проверьте цифры.</p>
-            <p>«Подтвердить» — цифры попадут в «Обзор». «Вернуть» — сотрудник увидит вашу причину и исправит отчёт.</p>
+            <p>«Подтвердить» — цифры попадут в «Сводку». «Вернуть» — сотрудник увидит вашу причину и исправит отчёт.</p>
           </Help></div>
           <p className="muted">Все отправленные отчёты за любые даты, сначала самые ранние.</p>
         </div>
@@ -100,6 +100,7 @@ export function RegistryPage() {
   const [status, setStatus] = useState<string>(() => hashParam('status') === 'draft' ? 'draft' : '');
   useEffect(() => { clearHashParams(); }, []);
   const [rows, setRows] = useState<ReportSummary[] | null>(null);
+  const resumable = (r: ReportSummary) => r.status === 'draft' && r.dept !== 'accounting' && can(me.grants, 'enter', r.dept);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ dept: Dept; date: string } | null>(null);
 
@@ -148,7 +149,7 @@ export function RegistryPage() {
       {rows && rows.length > 0 && (
         <div className="table-wrap card">
           <table className="table table-click table-cards">
-            <thead><tr><th>Дата</th><th>Участок</th><th>Статус</th><th className="num">Итог</th><th>Отправил</th><th>Действия</th></tr></thead>
+            <thead><tr><th>Дата</th><th>Участок</th><th>Статус</th><th className="num">Итог</th><th>Отправил</th>{rows.some(resumable) && <th>Действия</th>}</tr></thead>
             <tbody>
               {rows.map(r => (
                 <tr key={r.id} tabIndex={0} onClick={() => setOpen({ dept: r.dept, date: r.date })}
@@ -158,10 +159,10 @@ export function RegistryPage() {
                   <td><StatusBadge status={r.status} /></td>
                   <td className="num">{summaryText(r)}</td>
                   <td>{r.submittedByName ?? '—'}</td>
-                  <td>{r.status === 'draft' && r.dept !== 'accounting' && can(me.grants, 'enter', r.dept) && <a className="btn btn-small"
+                  {rows.some(resumable) && <td>{resumable(r) && <a className="btn btn-small"
                     href={`#/report?dept=${r.dept}&date=${r.date}`} onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
                     Продолжить
-                  </a>}</td>
+                  </a>}</td>}
                 </tr>
               ))}
             </tbody>

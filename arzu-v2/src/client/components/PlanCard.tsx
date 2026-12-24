@@ -13,63 +13,60 @@ import { Banner, Field, Modal, NumberInput } from './ui';
 const perDay = (p: PlanEntry) => (p.dailyPieces === null ? 'без плана' : `${formatCount(p.dailyPieces)} шт. в день`);
 const SHOWN_LINES = 4;
 
+/** The plan's versions, newest first: today's and the next change. */
+export function usePlans(version: number) {
+  const { me, today } = useSession();
+  const [plans, setPlans] = useState<PlanEntry[] | null>(null);
+  useEffect(() => { api.get<{ plans: PlanEntry[] }>('/settings').then(s => setPlans(s.plans), () => setPlans(null)); }, [version]);
+  const current = plans?.find(p => p.effectiveFrom <= today) ?? null;
+  return { plans, setPlans, current, isSet: !!current && current.dailyPieces !== null, mayPlan: isAdmin(me.grants) || isCompanyReviewer(me.grants) };
+}
+
 /**
- * The production plan where the director looks every day — next to the output on the overview: the total,
+ * The production plan where the director looks every day — on «Сводка» and on the production page: the total,
  * the products it consists of and, for the chosen period, how much of each was made.
  * Everyone who sees production sees the plan; the director and the administrator can change it.
  */
-export function PlanCard({ progress, onChanged }: { progress: PlanItemProgress[]; onChanged: () => void }) {
-  const { me, today } = useSession();
-  const mayPlan = isAdmin(me.grants) || isCompanyReviewer(me.grants);
-  const [plans, setPlans] = useState<PlanEntry[] | null>(null);
+export function PlanCard({ plan, progress, onChanged }: { plan: ReturnType<typeof usePlans>; progress: PlanItemProgress[]; onChanged: () => void }) {
+  const { today } = useSession();
+  const { plans, setPlans, current, isSet, mayPlan } = plan;
   const [editing, setEditing] = useState(false);
   const [all, setAll] = useState(false);
-  useEffect(() => { api.get<{ plans: PlanEntry[] }>('/settings').then(s => setPlans(s.plans), () => setPlans([])); }, []);
   if (!plans) return null;
 
-  // Newest first: the first one already in force is today's plan; the last one still ahead is the next change.
-  const current = plans.find(p => p.effectiveFrom <= today) ?? null;
-  const next = plans.filter(p => p.effectiveFrom > today).at(-1) ?? null;
-  const set = current !== null && current.dailyPieces !== null;
+  const next = plans.filter(p => p.effectiveFrom > today).at(-1) ?? null; // the nearest one still ahead
+  const set = isSet && current !== null;
   if (!set && !next && !mayPlan) return null;
   const lines = set ? current.lines : [];
   const shown = all ? lines : lines.slice(0, SHOWN_LINES);
   const byItem = new Map(progress.map(p => [p.itemId, p]));
+  const weight = lines.length && lines.every(l => l.mgPerPiece) ? lines.reduce((s, l) => s + l.dailyPieces * l.mgPerPiece!, 0) : null;
 
   return (
-    <article className={`key-stat plan-card${set ? '' : ' plan-card-empty'}`}>
-      <div className="plan-head">
-        <h2>План выпуска</h2>
+    <article className="card plan-card">
+      <div className="panel-head">
+        <h2>План выпуска{set && <span className="muted"> · с {formatDateShort(current.effectiveFrom)}</span>}</h2>
         {mayPlan && set && (
           <button type="button" className="btn btn-small btn-ghost" onClick={() => setEditing(true)}><Icon name="pen" />Изменить</button>
         )}
       </div>
-      {set ? (
-        <>
-          <p className="key-value">{formatCount(current.dailyPieces!)} шт. <span className="key-unit">в день</span></p>
-          <p className="kpi-sub">действует с {formatDateLong(current.effectiveFrom)}{lines.length ? '' : ' · общий, без товаров'}</p>
-        </>
-      ) : (
-        <p className="kpi-sub">Не задан. Выберите товары из номенклатуры и сколько штук каждого цех должен выпускать в день.</p>
-      )}
+      {!set && <p className="muted">Не задан. Выберите товары из номенклатуры и сколько штук каждого цех должен выпускать в день.</p>}
       {shown.length > 0 && (
         <ul className="plan-lines">
           {shown.map(l => {
             const p = byItem.get(l.itemId);
             const pct = p?.pct ?? null;
+            const known = p && p.plannedReportedDays > 0;
             return (
               <li key={l.itemId}>
-                <ItemThumb item={{ id: l.itemId, photo: l.photo }} size={34} />
+                <ItemThumb item={{ id: l.itemId, photo: l.photo }} size={38} />
                 <div className="plan-line-body">
-                  <div className="plan-line-top"><span className="plan-line-name">{l.label}</span><strong>{formatCount(l.dailyPieces)}</strong></div>
-                  {p && p.plannedReportedDays > 0 && (
-                    <>
-                      <div className="progress" aria-hidden="true">
-                        <span className="progress-approved" style={{ width: `${Math.min(100, pct ?? 0)}%` }} />
-                      </div>
-                      <span className="plan-line-fact">за период {formatCount(p.produced)} из {formatCount(p.plannedReportedDays)} · {pct}%</span>
-                    </>
-                  )}
+                  <div className="plan-line-top"><strong className="plan-line-name">{l.label}</strong><span className="muted">{formatCount(l.dailyPieces)} в день</span></div>
+                  <div className="meter" aria-hidden="true"><i style={{ width: `${Math.min(100, pct ?? 0)}%` }} /></div>
+                  <div className="plan-line-fact">
+                    <span>{known ? `${formatCount(p.produced)} из ${formatCount(p.plannedReportedDays)} шт.` : 'за период нет подтверждённых отчётов'}</span>
+                    {known && pct !== null && <strong>{pct.toLocaleString('ru-RU')}%</strong>}
+                  </div>
                 </div>
               </li>
             );
@@ -81,7 +78,11 @@ export function PlanCard({ progress, onChanged }: { progress: PlanItemProgress[]
           {all ? 'Свернуть' : `Ещё ${lines.length - SHOWN_LINES}`}
         </button>
       )}
-      {next && <p className="kpi-sub">с {formatDateShort(next.effectiveFrom)}: <strong>{perDay(next)}</strong></p>}
+      {set && (
+        <p className="plan-total-row"><span>Всего в день{lines.length ? '' : ' (без разбивки по товарам)'}</span>
+          <strong>{formatCount(current.dailyPieces!)} шт.{weight !== null ? ` ≈ ${formatMgAsKg(weight)}` : ''}</strong></p>
+      )}
+      {next && <p className="muted small">с {formatDateShort(next.effectiveFrom)}: <strong>{perDay(next)}</strong></p>}
       {mayPlan && !set && (
         <button type="button" className="btn btn-primary btn-small" onClick={() => setEditing(true)}><Icon name="plus" />Задать план</button>
       )}
@@ -96,7 +97,7 @@ export function PlanCard({ progress, onChanged }: { progress: PlanItemProgress[]
 interface Row { key: number; itemId: string; pieces: number | null }
 let rowKey = 0;
 
-function PlanDialog({ plans, current, onClose, onSaved }: {
+export function PlanDialog({ plans, current, onClose, onSaved }: {
   plans: PlanEntry[]; current: PlanEntry | null; onClose: () => void; onSaved: (plans: PlanEntry[]) => void;
 }) {
   const { today } = useSession();

@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { LoadErrorBoundary } from './components/LoadError';
 import './styles.css';
+import './shell.css';
+import './summary.css';
+import './report.css';
 import { watchTableCards } from './tableCards';
 import { initTheme } from './theme';
 

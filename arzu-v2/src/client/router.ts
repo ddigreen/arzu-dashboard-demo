@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 
-export type Route = 'profile' | 'report' | 'overview' | 'review' | 'tasks' | 'registry' | 'accounting' | 'catalog' | 'users' | 'settings';
-const ROUTES: Route[] = ['profile', 'report', 'overview', 'review', 'tasks', 'registry', 'accounting', 'catalog', 'users', 'settings'];
+const ROUTES = [
+  'profile', 'report', 'overview', 'review', 'production', 'warehouse', 'sales', 'money',
+  'tasks', 'registry', 'accounting', 'catalog', 'users', 'settings',
+] as const;
+export type Route = (typeof ROUTES)[number];
 
 const parse = (): Route | null => {
   const name = window.location.hash.replace(/^#\/?/, '').split('?')[0];
-  return (ROUTES as string[]).includes(name) ? (name as Route) : null;
+  return (ROUTES as readonly string[]).includes(name) ? (name as Route) : null;
 };
 
 export function navigate(route: Route, replace = false) {

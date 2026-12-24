@@ -57,10 +57,13 @@ export function TasksPanel({ dept, date, onFill, readOnly, refreshKey }: {
     }
   }, [dept, date]);
   useEffect(() => { void load(); }, [load, refreshKey]);
+  // On a phone the form itself comes first; the list opens with one tap.
+  const [wide] = useState(() => window.matchMedia('(min-width: 761px)').matches);
   if (!tasks.length) return null;
+  const overdue = tasks.filter(t => t.overdue).length;
   return (
-    <details className="card tasks-panel" open>
-      <summary>Задания на этот день ({tasks.length})</summary>
+    <details className="card tasks-panel" open={wide}>
+      <summary>Задания на этот день ({tasks.length}){overdue > 0 && <span className="small diff-warn"> · просрочено: {overdue}</span>}</summary>
       <p className="muted small">Выпуск из отчёта засчитывается в задания автоматически. Отчёт можно отправить и без заданий.</p>
       <ul className="task-list">
         {tasks.map(t => (

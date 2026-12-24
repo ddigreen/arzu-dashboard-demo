@@ -8,10 +8,11 @@ import {
 } from '../shared/schemas';
 import type {
   AccountingData, AccountingLine, CashOperation, DayStatus, DayView, DraftData, FinanceData, HistoryEvent, ProductionData, ProductionLine, Report,
-  ReportPhoto, ReportStatus, ReportSummary, ReportTotals, SalesData, SalesLine, WarehouseData, WarehouseLine,
+  CalendarDay, ReportCalendar, ReportPhoto, ReportStatus, ReportSummary, ReportTotals, SalesData, SalesLine, WarehouseData, WarehouseLine,
 } from '../shared/types';
 import { getArticles } from './accounting';
 import { getItems } from './catalog';
+import { checkRange } from './metrics';
 import { openRequests } from './profile';
 import {
   type SessionUser, badRequest, conflict, eventStatement, forbidden, guard, isGuardFailure, isUniqueFailure, newId, notFound,
@@ -208,6 +209,34 @@ export async function dayStatus(db: D1Database, user: SessionUser, date: string)
         dept, status: r ? r.status as DayStatus['depts'][number]['status'] : 'missing', noActivity: r?.no_activity === 1,
         author: r?.author ?? null, updatedAt: r?.updated_at ?? null, responsible: names.filter(n => n.dept === dept).map(n => n.name),
       };
+    }),
+  };
+}
+
+/** Statuses of every day in a period for the daily departments this person can read. */
+export async function reportCalendar(db: D1Database, user: SessionUser, from: string, to: string): Promise<ReportCalendar> {
+  checkRange(from, to);
+  const depts = DAILY_DEPTS.filter(d => canReadReports(user.grants, d));
+  if (!depts.length) throw forbidden();
+  const { results } = await db.prepare(
+    `SELECT dept, date, status, no_activity FROM reports
+     WHERE date BETWEEN ? AND ? AND dept IN (${depts.map(() => '?').join(', ')}) AND status IN ('draft', 'submitted', 'returned', 'approved')
+     ORDER BY date`,
+  ).bind(from, to, ...depts).all<{ dept: Dept; date: string; status: CalendarDay['status']; no_activity: number }>();
+  return {
+    from, to,
+    depts: depts.map(dept => {
+      const days = new Map<string, CalendarDay>();
+      for (const r of results) {
+        if (r.dept !== dept) continue;
+        const known = days.get(r.date);
+        // The approved report is the day's status; an open correction is shown next to it.
+        if (r.status === 'approved') {
+          days.set(r.date, { date: r.date, status: 'approved', noActivity: r.no_activity === 1, correction: known ? (known.status as 'draft' | 'submitted' | 'returned') : null });
+        } else if (known) known.correction = r.status;
+        else days.set(r.date, { date: r.date, status: r.status, noActivity: r.no_activity === 1, correction: null });
+      }
+      return { dept, days: [...days.values()] };
     }),
   };
 }
