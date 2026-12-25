@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "arzu-v2",
+  "main": "src/server/index.ts",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "arzu-v2",
+      // Production database in the owner's Cloudflare account (region EEUR).
+      "database_id": "fbb7448b-5c27-4147-9e0b-81b1634259a4",
+      // Local development keeps its own test database (wrangler dev / --local / tests).
+      "preview_database_id": "00000000-0000-4000-8000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "APP_TIMEZONE": "Asia/Almaty"
+  }
+  // AUTH_PEPPER is a secret: `.dev.vars` locally, `wrangler secret put AUTH_PEPPER` in production.
+}
