@@ -6,7 +6,7 @@ import {
   type WarehouseMove, financeMetrics, planByItem, productionMetrics, rawMaterialCheck, salesMetrics, warehouseMetrics,
 } from '../shared/metrics';
 import type { planBodySchema } from '../shared/schemas';
-import type { CashOpening, DayContext, Metrics, PlanEntry, PlanLine, SalesByItem, WarehouseMetrics } from '../shared/types';
+import type { CashOpening, DayContext, ItemDays, Metrics, PlanEntry, PlanLine, SalesByItem, WarehouseMetrics } from '../shared/types';
 import { getItems } from './catalog';
 import { type SessionUser, badRequest, eventStatement, forbidden, notFound, nowIso } from './core';
 
@@ -162,8 +162,24 @@ export async function stockBefore(db: D1Database, user: SessionUser, date: strin
   if (!can(user.grants, 'enter', 'warehouse') && !can(user.grants, 'view', 'warehouse')) throw forbidden();
   if (!isIsoDate(date)) throw badRequest('Некорректная дата.');
   const previous = addDays(date, -1);
-  const ledger = await warehouseLedger(db, previous, previous);
-  return { asOf: previous, materials: ledger.materials };
+  const [ledger, days, issued] = await Promise.all([
+    warehouseLedger(db, previous, previous),
+    db.prepare("SELECT COUNT(*) AS n FROM reports WHERE dept = 'warehouse' AND status = 'approved' AND date BETWEEN ? AND ?")
+      .bind(addDays(previous, -29), previous).first<{ n: number }>(),
+    db.prepare(`SELECT l.item_id AS itemId, SUM(l.issued_g) AS grams FROM warehouse_lines l JOIN reports r ON r.id = l.report_id
+      WHERE r.dept = 'warehouse' AND r.status = 'approved' AND r.date BETWEEN ? AND ? GROUP BY l.item_id`)
+      .bind(addDays(previous, -29), previous).all<{ itemId: string; grams: number | null }>(),
+  ]);
+  // The pace of the last month; with fewer than a week of reports it would be a guess.
+  const pace = new Map((days?.n ?? 0) >= 7 ? issued.results.map(r => [r.itemId, (r.grams ?? 0) / days!.n]) : []);
+  return {
+    asOf: previous,
+    materials: ledger.materials.map(m => {
+      const perDay = pace.get(m.itemId) ?? 0;
+      const stock = m.stockG ?? m.lastKnownG;
+      return { ...m, daysLeft: perDay > 0 && stock !== null ? Math.floor(stock / perDay) : null };
+    }),
+  };
 }
 
 /**
@@ -246,6 +262,30 @@ export async function metrics(db: D1Database, user: SessionUser, from: string, t
   if (showWarehouse) warehouse = await warehouseLedger(db, from, to);
   const rawCheck = production && warehouse ? rawMaterialCheck(production.days, warehouse.days) : null;
   return { from, to, production, finance, sales, warehouse, rawCheck };
+}
+
+/** Output and sales per product and day; each part only for people who see that department's numbers. */
+export async function itemDays(db: D1Database, user: SessionUser, from: string, to: string): Promise<ItemDays> {
+  checkRange(from, to);
+  const showProduction = can(user.grants, 'view', 'production');
+  const showSales = can(user.grants, 'view', 'sales');
+  if (!showProduction && !showSales) throw forbidden('У вас нет доступа к показателям.');
+  const production = showProduction ? await itemFacts(db, from, to) : [];
+  const sales = showSales ? (await db.prepare(
+    `SELECT r.date, l.item_id AS itemId, COALESCE(SUM(l.pieces), 0) AS pieces,
+       CASE WHEN SUM(CASE WHEN l.amount_tiyn IS NULL THEN 1 ELSE 0 END) = 0 THEN SUM(l.amount_tiyn) END AS revenueTiyn
+     FROM reports r JOIN sales_lines l ON l.report_id = r.id
+     WHERE r.dept = 'sales' AND r.status = 'approved' AND r.date BETWEEN ? AND ?
+     GROUP BY r.date, l.item_id`,
+  ).bind(from, to).all<ItemDays['sales'][number]>()).results : [];
+  const used = new Set([...production, ...sales].map(r => r.itemId));
+  const { results } = await db.prepare(
+    `SELECT i.id AS itemId, i.name, i.variant, (SELECT updated_at FROM item_photos WHERE item_id = i.id) AS photo FROM items i WHERE i.kind = 'finished'`,
+  ).all<{ itemId: string; name: string; variant: string | null; photo: string | null }>();
+  return {
+    items: results.filter(r => used.has(r.itemId)).map(r => ({ itemId: r.itemId, label: lineLabel(r), photo: r.photo })),
+    production, sales,
+  };
 }
 
 // ---------- settings ----------

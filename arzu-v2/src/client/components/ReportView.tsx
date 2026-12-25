@@ -24,7 +24,7 @@ export function summaryOf(r: { dept: Dept; noActivity: boolean; totals: Report['
 const time = (iso: string | null) => (iso ? new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 
 /** Read-only report body: lines, totals, operations. */
-const NO_ACTIVITY: Record<Dept, string> = {
+export const NO_ACTIVITY: Record<Dept, string> = {
   production: 'Выпуска не было (подтверждённый ноль).',
   warehouse: 'Движений сырья не было (подтверждённый ноль).',
   sales: 'Продаж не было (подтверждённый ноль).',

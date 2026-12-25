@@ -231,6 +231,40 @@ export interface ReportSummary {
   totals: ReportTotals;
 }
 
+/** One number of a waiting report next to what is usual for this department. */
+export interface ReportCheck {
+  key: string;
+  label: string;
+  /** pieces — штуки, pct — percent, kg — grams, money — tiyn. */
+  kind: 'pieces' | 'pct' | 'kg' | 'money';
+  value: number;
+  /** The usual range; for stock `low` is the minimum set in the catalog. */
+  low: number | null;
+  high: number | null;
+  /** unknown — too few approved days to compare with; min — stock below its minimum. */
+  state: 'ok' | 'high' | 'low' | 'min' | 'unknown';
+  /** Raw material by the neighbouring department's report for the same day, when the two differ noticeably. */
+  otherG: number | null;
+}
+
+export interface ReportChecks {
+  /** Report id. */
+  id: string;
+  /** Approved working days the usual level is taken from. */
+  days: number;
+  enough: boolean;
+  checks: ReportCheck[];
+  flags: number;
+}
+
+/** Output and sales per product and day (approved reports only), for «Сводка» of one product. */
+export interface ItemDays {
+  items: Array<{ itemId: string; label: string; photo: string | null }>;
+  production: Array<{ date: string; itemId: string; pieces: number }>;
+  /** Revenue is null when a line of that day has no sum of its own. */
+  sales: Array<{ date: string; itemId: string; pieces: number; revenueTiyn: number | null }>;
+}
+
 export interface HistoryEvent {
   id: string;
   at: string;
@@ -340,6 +374,8 @@ export interface MaterialStock {
   minStockG: number | null;
   belowMin: boolean | null;
   reason: string | null;
+  /** Days the stock lasts at the pace of the last 30 days; only from /warehouse/stock, null while unknown. */
+  daysLeft?: number | null;
 }
 
 export interface StockDiscrepancy {

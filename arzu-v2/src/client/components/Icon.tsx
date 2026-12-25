@@ -37,6 +37,8 @@ const PATHS = {
   done: 'M5 12l5 5L19 7',
   send: 'M4 12l16-8-6 16-3-7-7-1z',
   comment: 'M4 5h16v11H9l-5 4V5z',
+  warn: 'M12 3l10 18H2z M12 10v5 M12 18h.01',
+  undo: 'M9 14L4 9l5-5 M4 9h10a6 6 0 0 1 0 12h-3',
   list: 'M9 6h12 M9 12h12 M9 18h12 M4 6h.01 M4 12h.01 M4 18h.01',
 } as const;
 

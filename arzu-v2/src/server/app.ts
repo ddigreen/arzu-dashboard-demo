@@ -16,10 +16,11 @@ import { canReadReports } from '../shared/depts';
 import { authenticate, login, logout } from './auth';
 import { createItem, deleteItemPhoto, listItems, loadItemPhoto, saveItemPhoto, updateItem } from './catalog';
 import { type AppEnv, ApiError, badRequest, forbidden, notFound } from './core';
-import { dayContext, listSettings, metrics, setOpening, setPlan, stockBefore } from './metrics';
+import { reviewChecks } from './checks';
+import { dayContext, itemDays, listSettings, metrics, setOpening, setPlan, stockBefore } from './metrics';
 import {
   dayStatus, discardCorrection, getDay, history, listReports, loadReport, previousReport, pulse, reportCalendar, review, reviewQueue, saveDraft,
-  startCorrection, submit,
+  startCorrection, submit, undoReview,
 } from './reports';
 import { changeOwnPassword, deleteAvatar, endOtherSessions, loadAvatar, requestPasswordReset, saveAvatar } from './profile';
 import { addPhoto, deletePhoto, loadPhoto } from './photos';
@@ -178,17 +179,26 @@ app.post('/reports/:id/return', async c => {
   const { baseVersion, reason } = await body(c, returnBodySchema);
   return c.json(await review(c.env.DB, c.get('user'), c.req.param('id'), baseVersion, 'return', reason));
 });
+app.post('/reports/:id/undo-review', async c => {
+  const { baseVersion } = await body(c, versionBodySchema);
+  return c.json(await undoReview(c.env.DB, c.get('user'), c.req.param('id'), baseVersion));
+});
 app.post('/reports/:id/discard', async c => {
   const { baseVersion } = await body(c, versionBodySchema);
   await discardCorrection(c.env.DB, c.get('user'), c.req.param('id'), baseVersion);
   return c.json({ ok: true });
 });
 app.get('/review-queue', async c => c.json(await reviewQueue(c.env.DB, c.get('user'))));
+app.get('/review-queue/checks', async c => c.json(await reviewChecks(c.env.DB, c.get('user'))));
 
 // ---- metrics & settings ----
 app.get('/metrics', async c => {
   const t = today(c);
   return c.json(await metrics(c.env.DB, c.get('user'), c.req.query('from') ?? t, c.req.query('to') ?? t));
+});
+app.get('/metrics/items', async c => {
+  const t = today(c);
+  return c.json(await itemDays(c.env.DB, c.get('user'), c.req.query('from') ?? t, c.req.query('to') ?? t));
 });
 app.get('/warehouse/stock', async c => c.json(await stockBefore(c.env.DB, c.get('user'), c.req.query('date') ?? today(c))));
 app.get('/settings', async c => c.json(await listSettings(c.env.DB, c.get('user'))));

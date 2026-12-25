@@ -605,6 +605,46 @@ export async function review(
   return runGuarded(db, id, statements);
 }
 
+/** «Отменить» right after a decision: this long the same reviewer can take it back. */
+const UNDO_MS = 2 * 60_000;
+
+/**
+ * Takes a fresh decision back: the report waits for review again and, if it had replaced an approved
+ * revision, that revision counts again. Refused as soon as anyone has worked with the report since.
+ */
+export async function undoReview(db: D1Database, user: SessionUser, id: string, baseVersion: number): Promise<Report> {
+  const report = await requireReport(db, id);
+  if (!can(user.grants, 'review', report.dept)) throw forbidden('Вы не проверяете отчёты этого участка.');
+  if (report.status !== 'approved' && report.status !== 'returned') throw conflict('Отменять нечего: отчёт уже ждёт проверки или изменён.', { current: report });
+  checkVersion(report, baseVersion);
+  const mine = await db.prepare('SELECT reviewed_by FROM reports WHERE id = ?').bind(id).first<{ reviewed_by: string | null }>();
+  if (mine?.reviewed_by !== user.id) throw forbidden('Отменить решение может только тот, кто его принял.');
+  if (!report.reviewedAt || Date.now() - Date.parse(report.reviewedAt) > UNDO_MS) {
+    throw conflict('Отменить уже нельзя: прошло больше двух минут. Ошибку в принятом отчёте исправляют через «Реестр».', { current: report });
+  }
+  const now = nowIso();
+  const statements = [
+    db.prepare(`UPDATE reports SET status = 'submitted', version = version + 1, return_reason = NULL, reviewed_by = NULL,
+        reviewed_at = NULL, updated_at = ? WHERE id = ? AND version = ? AND status = ?`).bind(now, id, baseVersion, report.status),
+    guard(db, 'SELECT changes() = 1'),
+  ];
+  if (report.status === 'approved' && report.supersedesId) {
+    statements.push(
+      db.prepare(`UPDATE reports SET status = 'approved', version = version + 1, updated_at = ? WHERE id = ? AND status = 'superseded'`).bind(now, report.supersedesId),
+      guard(db, 'SELECT changes() = 1'),
+    );
+  }
+  statements.push(eventStatement(db, user, 'report', historyKey(report.dept, report.date),
+    report.status === 'approved' ? 'Подтверждение отменено, отчёт снова на проверке' : 'Возврат отменён, отчёт снова на проверке', null));
+  try {
+    return await runGuarded(db, id, statements);
+  } catch (error) {
+    // Someone has already started a correction of this day.
+    if (isUniqueFailure(error, 'reports')) throw conflict('Отменить уже нельзя: сотрудник начал исправление этого дня.', { current: await loadReport(db, id) });
+    throw error;
+  }
+}
+
 export async function startCorrection(
   db: D1Database, user: SessionUser, dept: string, date: string, body: z.infer<typeof correctionBodySchema>,
 ): Promise<Report> {

@@ -69,7 +69,7 @@ button.cell:hover, button.cell:focus-visible { outline: 2px solid var(--ink); ou
   .cal-card { display: flex; flex-direction: column; }
   .cal-card .cal-wrap { flex: 1; grid-template-rows: 1fr auto; }
   .cal-card .cal { display: flex; flex-direction: column; }
-  .cal-card .cal-row:not(.cal-marks) { flex: 1 1 30px; max-height: 66px; align-items: stretch; }
+  .cal-card .cal-row:not(.cal-marks) { flex: 1 1 30px; max-height: 84px; align-items: stretch; }
   .cal-card .cal-row > .cell { height: auto; }
   .cal-card .cal-dept, .cal-card .cal-n { align-self: center; }
 }
@@ -93,13 +93,7 @@ button.cell:hover, button.cell:focus-visible { outline: 2px solid var(--ink); ou
 .key-line { width: 16px; border-top: 2px dashed var(--muted); display: inline-block; flex: none; }
 .card .chart { width: 100%; cursor: pointer; }
 
-/* best sellers, plan */
-.hbars { list-style: none; margin: 0.7rem 0 0; padding: 0; display: grid; gap: 0.75rem; }
-.hbars li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.7rem; align-items: center; }
-.hbar-name { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 0.7rem; font-size: 0.9rem; margin-bottom: 0.25rem; }
-.hbar-name strong { font-weight: 600; }
-.hbar-name span { color: var(--muted); font-variant-numeric: tabular-nums; }
-.hbar i { display: block; height: 10px; border-radius: 0 4px 4px 0; background: var(--series-1); }
+/* plan */
 .plan-card { display: grid; gap: 0.7rem; align-content: start; }
 .plan-card .btn-primary { justify-self: start; }
 .plan-lines { list-style: none; margin: 0.1rem 0 0; padding: 0; display: grid; gap: 0.85rem; }

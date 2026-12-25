@@ -25,10 +25,14 @@ export function useCalendar(range: Range, dataVersion: number): Calendar | null 
   return calendar;
 }
 
-export function ReportCalendar({ calendar, depts, today, onOpen }: {
+export function ReportCalendar({ calendar, depts, today, onOpen, selected = null, hint }: {
   calendar: Calendar; depts?: Dept[]; today: string; onOpen: (dept: Dept, date: string) => void;
+  /** The day chosen on the page: the others step back. */
+  selected?: string | null;
+  /** What a click on this cell does, for the tooltip. */
+  hint?: (status: CellStatus, correction: CalendarDay['correction']) => string;
 }) {
-  const [tip, setTip] = useState<{ x: number; y: number; title: string; text: string } | null>(null);
+  const [tip, setTip] = useState<{ x: number; y: number; title: string; text: string; next: string } | null>(null);
   // Long periods show their last month: older days are in «Реестр».
   const from = daysInRange(calendar.from, calendar.to).length > MAX_CELLS ? addDays(calendar.to, -(MAX_CELLS - 1)) : calendar.from;
   const dates = useMemo(() => daysInRange(from, calendar.to), [from, calendar.to]);
@@ -51,9 +55,9 @@ export function ReportCalendar({ calendar, depts, today, onOpen }: {
     if (!(next instanceof HTMLButtonElement)) next = null;
     next?.focus();
   };
-  const show = (el: HTMLElement, title: string, text: string) => {
+  const show = (el: HTMLElement, title: string, day: CalendarDay | undefined) => {
     const r = el.getBoundingClientRect();
-    setTip({ x: Math.min(Math.max(r.left + r.width / 2, 110), window.innerWidth - 110), y: r.top, title, text });
+    setTip({ x: Math.min(Math.max(r.left + r.width / 2, 110), window.innerWidth - 110), y: r.top, title, text: describe(day), next: hint?.(day?.status ?? 'missing', day?.correction ?? null) ?? 'Нажмите — откроется отчёт' });
   };
   // Date marks: four on a wide screen, two on a phone, always with the last day.
   const mark = (i: number) => {
@@ -66,7 +70,7 @@ export function ReportCalendar({ calendar, depts, today, onOpen }: {
 
   return (
     <div className="cal-wrap" onMouseLeave={() => setTip(null)}>
-      <div className="cal" style={{ ['--cells' as string]: n, ['--cells-phone' as string]: Math.min(n, PHONE_CELLS) }}>
+      <div className={`cal${selected && dates.includes(selected) ? ' cal-chosen' : ''}`} style={{ ['--cells' as string]: n, ['--cells-phone' as string]: Math.min(n, PHONE_CELLS) }}>
         {rows.map(row => {
           const by = new Map(row.days.map(d => [d.date, d]));
           const approved = row.days.filter(d => d.status === 'approved').length;
@@ -78,9 +82,9 @@ export function ReportCalendar({ calendar, depts, today, onOpen }: {
                 const status: CellStatus = day?.status ?? 'missing';
                 const title = `${DEPT_LABEL[row.dept]} · ${formatDateLong(date)}`;
                 return (
-                  <button key={date} type="button" tabIndex={i === n - 1 ? 0 : -1} className={`cell cell-${status}${day?.correction ? ' cell-correction' : ''}${old(i)}`}
+                  <button key={date} type="button" tabIndex={i === n - 1 ? 0 : -1} className={`cell cell-${status}${day?.correction ? ' cell-correction' : ''}${date === selected ? ' cell-selected' : ''}${old(i)}`} aria-pressed={selected === null ? undefined : date === selected}
                     aria-label={`${title}: ${describe(day)}`} onKeyDown={move}
-                    onMouseEnter={e => show(e.currentTarget, title, describe(day))} onFocus={e => show(e.currentTarget, title, describe(day))} onBlur={() => setTip(null)}
+                    onMouseEnter={e => show(e.currentTarget, title, day)} onFocus={e => show(e.currentTarget, title, day)} onBlur={() => setTip(null)}
                     onClick={() => { setTip(null); onOpen(row.dept, date); }} />
                 );
               })}
@@ -110,7 +114,7 @@ export function ReportCalendar({ calendar, depts, today, onOpen }: {
       {total > n && <p className="muted small">Период длиннее месяца: показаны последние {n} дн., числа справа — за весь период.</p>}
       {tip && (
         <div className="tip" style={{ left: tip.x, top: tip.y }} role="presentation">
-          <strong>{tip.title}</strong><span>{tip.text}</span><span className="muted">Нажмите — откроется отчёт</span>
+          <strong>{tip.title}</strong><span>{tip.text}</span><span className="muted">{tip.next}</span>
         </div>
       )}
     </div>

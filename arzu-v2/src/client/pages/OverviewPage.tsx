@@ -1,42 +1,57 @@
-import { type ReactNode, useMemo, useState } from 'react';
-import { DAILY_DEPTS, DEPT_LABEL, isCompanyReviewer, type Dept } from '../../shared/depts';
-import { formatDateShort, formatDayTitle } from '../../shared/dates';
-import { formatCount, formatTiyn } from '../../shared/numbers';
-import type { Metrics } from '../../shared/types';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DAILY_DEPTS, DEPT_LABEL, can, isCompanyReviewer, type Dept } from '../../shared/depts';
+import { formatDateShort, formatDayTitle, formatWeekday } from '../../shared/dates';
+import { formatCount } from '../../shared/numbers';
+import { metricsOfItem, usualValue } from '../../shared/overview';
+import type { ItemDays, Metrics } from '../../shared/types';
+import { api } from '../api';
 import { Attention } from '../components/Attention';
-import { Chart, tone } from '../components/Chart';
+import { Chart, type Linked, tone } from '../components/Chart';
 import { Icon, type IconName } from '../components/Icon';
 import { ItemThumb } from '../components/ItemThumb';
 import { DEPT_ROUTE } from '../components/Nav';
-import { PeriodPicker, rangeTitle, usePeriod } from '../components/Period';
+import { PeriodPicker, type Range, rangeTitle, usePeriod } from '../components/Period';
 import { PlanCard, PlanDialog, usePlans } from '../components/PlanCard';
-import { ReportCalendar, useCalendar } from '../components/ReportCalendar';
+import { type CellStatus, ReportCalendar, useCalendar } from '../components/ReportCalendar';
 import { DayDialog } from '../components/ReportView';
+import { useReviews } from '../components/Review';
+import { Rolling } from '../components/Rolling';
 import { Banner, Help, Skeleton } from '../components/ui';
 import { type ChartView, belowMin, change, chartViews, days, lastStock, pct, pieces, plural, roundKg, roundTiyn, shortTiyn, useMetrics } from '../metricsView';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 
 const NONE: ReadonlySet<string> = new Set();
-const BEST = 5;
+const SHOWN_ITEMS = 6;
+
+/** The headline of a panel: a number that rolls to its next value, or words when there is none. */
+interface Headline { value: number | null; format: (v: number) => string; none?: string; sub: ReactNode }
 
 /** One department on «Сводка»: the main number, what it means and a small chart of the days. */
-function DeptPanel({ dept, icon, title, value, sub, view, legend, coverage, onOpenDay, dates }: {
-  dept: Dept; icon: IconName; title: string; value: string; sub: ReactNode; view: ChartView | undefined; legend: ReactNode;
-  coverage: { approved: number; expected: number }; onOpenDay: (dept: Dept, date: string) => void; dates: string[];
+function DeptPanel({ dept, icon, title, head, view, legend, coverage, linked, onPick, when, off, action }: {
+  dept: Dept; icon: IconName; title: string; head: Headline; view: ChartView | undefined; legend: ReactNode;
+  coverage: { approved: number; expected: number }; linked: Linked; onPick: (index: number) => void;
+  /** The chosen day, written next to the title. */
+  when: string | null;
+  /** This department has no numbers per product. */
+  off: boolean;
+  /** With a day chosen: opens its report. */
+  action: (() => void) | null;
 }) {
   const option = useMemo(() => view?.option(NONE, true), [view]);
   return (
-    <article className="card panel">
+    <article className={`card panel${off ? ' panel-off' : ''}`}>
       <div className="panel-head">
-        <Icon name={icon} /><h2>{title}</h2>
-        <a href={`#/${DEPT_ROUTE[dept as Exclude<Dept, 'accounting'>]}`}>Открыть <span className="sr-only">{title}</span><span aria-hidden="true">→</span></a>
+        <Icon name={icon} /><h2>{title}{when && <span className="muted">{when}</span>}</h2>
+        {off ? <span className="muted small">по одному товару не считается</span>
+          : action ? <button type="button" className="panel-link" onClick={action}>Отчёт <span className="sr-only">{title}, {when}</span><span aria-hidden="true">→</span></button>
+            : <a href={`#/${DEPT_ROUTE[dept as Exclude<Dept, 'accounting'>]}`}>Открыть <span className="sr-only">{title}</span><span aria-hidden="true">→</span></a>}
       </div>
-      <p className="panel-num"><strong>{value}</strong><span>{sub}</span></p>
-      {option && dates.length > 1 && coverage.approved > 0 ? (
+      <p className="panel-num"><strong className={head.value === null && head.none ? 'panel-none' : ''}>{head.value === null ? head.none ?? '—' : <Rolling value={head.value} format={head.format} />}</strong><span>{head.sub}</span></p>
+      {option && linked.count > 1 && coverage.approved > 0 ? (
         <>
           <div className="keys">{legend}</div>
-          <Chart option={option} height={170} label={view!.description} onPick={i => dates[i] && onOpenDay(dept, dates[i])} />
+          <Chart option={option} height={170} label={view!.description} onPick={onPick} linked={linked} />
         </>
       ) : (
         <p className="panel-empty">{coverage.approved === 0 ? 'За этот период нет подтверждённых отчётов. Это не ноль: данных ещё нет.' : 'График появится, когда в периоде будет больше одного дня.'}</p>
@@ -45,62 +60,226 @@ function DeptPanel({ dept, icon, title, value, sub, view, legend, coverage, onOp
   );
 }
 
-function Delta({ d }: { d: ReturnType<typeof change> }) {
-  return d && <span className={`delta ${d.up ? 'delta-up' : 'delta-down'}`} title="К такому же числу дней до этого периода">{d.up ? '▲' : '▼'} {d.text}</span>;
+function Delta({ d, title = 'К такому же числу дней до этого периода', note }: { d: ReturnType<typeof change>; title?: string; note?: string }) {
+  return d && <span><span className={`delta ${d.up ? 'delta-up' : 'delta-down'}`} title={title}>{d.up ? '▲' : '▼'} {d.text}</span>{note && ` ${note}`}</span>;
 }
 
-/** Products that bring the most money; by pieces while sums per product are not entered. */
-function BestSellers({ sales }: { sales: NonNullable<Metrics['sales']> }) {
-  const sold = sales.byItem.filter(i => i.pieces > 0);
-  if (!sold.length) return null;
-  const all = sold.reduce((s, i) => s + i.pieces, 0);
-  const byMoney = sold.reduce((s, i) => s + i.unpricedPieces, 0) * 2 < all;
-  const size = (i: (typeof sold)[number]) => (byMoney ? i.revenueTiyn : i.pieces);
-  const top = [...sold].sort((a, b) => size(b) - size(a)).slice(0, BEST);
-  const max = size(top[0]) || 1;
+function useItemDays(range: Range, dataVersion: number): ItemDays | null {
+  const [value, setValue] = useState<ItemDays | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.get<ItemDays>(`/metrics/items?from=${range.from}&to=${range.to}`).then(v => { if (live) setValue(v); }, () => { if (live) setValue(null); });
+    return () => { live = false; };
+  }, [range.from, range.to, dataVersion]);
+  return value;
+}
+
+/** Products by the money they bring (by pieces while sums per product are not entered); a tap shows one product everywhere. */
+function Products({ data, day, reported, selected, onSelect }: {
+  data: ItemDays; day: string | null; reported: { production: boolean; sales: boolean }; selected: string | null; onSelect: (id: string | null) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const rows = useMemo(() => {
+    const by = new Map(data.items.map(i => [i.itemId, { ...i, order: 0, unpriced: 0, made: 0, sold: 0, revenue: 0 as number | null, anySale: false, periodSold: 0 }]));
+    for (const p of data.production) { const r = by.get(p.itemId); if (r && (!day || p.date === day)) r.made += p.pieces; }
+    for (const s of data.sales) {
+      const r = by.get(s.itemId);
+      if (!r) continue;
+      r.periodSold += s.pieces;
+      if (s.revenueTiyn === null) r.unpriced += s.pieces; else r.order += s.revenueTiyn;
+      if (day && s.date !== day) continue;
+      r.sold += s.pieces; r.anySale = true;
+      r.revenue = r.revenue === null || s.revenueTiyn === null ? null : r.revenue + s.revenueTiyn;
+    }
+    const list = [...by.values()];
+    const byMoney = list.reduce((s, r) => s + r.unpriced, 0) * 2 < list.reduce((s, r) => s + r.periodSold, 0);
+    // The order belongs to the period: choosing a day changes the numbers, not the places.
+    const size = (r: (typeof list)[number]) => (byMoney ? r.order : r.periodSold);
+    return { byMoney, list: list.sort((a, b) => size(b) - size(a) || b.made - a.made || a.label.localeCompare(b.label, 'ru')) };
+  }, [data, day]);
+  if (!rows.list.length) return null;
+  const bar = (r: (typeof rows.list)[number]) => (rows.byMoney ? r.revenue ?? 0 : r.sold);
+  const max = Math.max(1, ...rows.list.map(bar));
+  const at = rows.list.findIndex(r => r.itemId === selected);
+  const shown = all || at >= SHOWN_ITEMS ? rows.list : rows.list.slice(0, SHOWN_ITEMS);
   return (
     <article className="card">
-      <div className="panel-head"><h2>Что продаётся лучше{!byMoney && <span className="muted"> · по количеству</span>}</h2><a href="#/sales">Все товары <span aria-hidden="true">→</span></a></div>
-      <ul className="hbars">
-        {top.map(i => (
-          <li key={i.itemId}>
-            <ItemThumb item={{ id: i.itemId, photo: i.photo }} size={38} />
-            <div>
-              <p className="hbar-name"><strong>{i.label}</strong><span>{i.unpricedPieces < i.pieces ? `${formatTiyn(Math.round(i.revenueTiyn / 100) * 100)} · ` : ''}{formatCount(i.pieces)} шт.</span></p>
-              <div className="hbar" aria-hidden="true"><i style={{ width: `${Math.max(1, (size(i) / max) * 100)}%` }} /></div>
-            </div>
+      <div className="panel-head"><h2>Товары<span className="muted">{rows.byMoney ? 'по выручке' : 'по количеству'}</span></h2><span className="muted small on-wide">нажмите, чтобы увидеть только один</span></div>
+      <ul className="products">
+        {shown.map(r => (
+          <li key={r.itemId}>
+            <button type="button" aria-pressed={r.itemId === selected} onClick={() => onSelect(r.itemId === selected ? null : r.itemId)}>
+              <ItemThumb item={{ id: r.itemId, photo: r.photo }} size={48} />
+              <span className="product-body">
+                <span className="product-top"><strong>{r.label}</strong><b>{!reported.sales ? '' : r.revenue === null || !rows.byMoney ? `${formatCount(r.sold)} шт.` : roundTiyn(r.revenue)}</b></span>
+                <span className="product-bar" aria-hidden="true"><i style={{ width: `${(bar(r) / max) * 100}%` }} /></span>
+                <small>{[data.production.length > 0 ? `выпущено ${reported.production ? formatCount(r.made) : '—'}` : null, data.sales.length > 0 ? `продано ${reported.sales ? formatCount(r.sold) : '—'}` : null].filter(Boolean).join(' · ')}</small>
+              </span>
+            </button>
           </li>
         ))}
       </ul>
+      {rows.list.length > shown.length && <button type="button" className="link-button att-more" onClick={() => setAll(true)}>Показать все товары ({rows.list.length})</button>}
     </article>
   );
 }
+
+const STATUS_NONE: Record<CellStatus, string> = {
+  missing: 'отчёта нет, это не ноль', draft: 'отчёт ещё не отправлен', submitted: 'отчёт ждёт проверки', returned: 'отчёт возвращён на исправление', approved: '',
+};
 
 export function OverviewPage() {
   const { me, today, dataVersion } = useSession();
   useTheme(); // legend swatches follow the theme
   const { preset, range, update } = usePeriod(today);
-  const { cur, prev, error, reload } = useMetrics(range, dataVersion);
+  const { cur: whole, prev, error, reload } = useMetrics(range, dataVersion);
   const calendar = useCalendar(range, dataVersion);
+  const itemDays = useItemDays(range, dataVersion);
   const [planVersion, setPlanVersion] = useState(0);
   const plan = usePlans(planVersion);
   const [planning, setPlanning] = useState(false);
   const [open, setOpen] = useState<{ dept: Dept; date: string } | null>(null);
-  const openDay = (dept: Dept, date: string) => setOpen({ dept, date });
+  const [chosenDay, setDay] = useState<string | null>(null);
+  const [chosenItem, setItem] = useState<string | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const showDay = useCallback((date: string) => {
+    setDay(date);
+    requestAnimationFrame(() => document.querySelector('[data-guide="overview-metrics"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }, []);
+  const reviewer = DAILY_DEPTS.some(d => can(me.grants, 'review', d));
+  const reviews = useReviews(reviewer, showDay);
+
+  // A day outside the period or a product without numbers in it is no longer chosen.
+  const dates = useMemo(() => (whole?.production?.days ?? whole?.sales?.days ?? whole?.finance?.days ?? whole?.warehouse?.days ?? []).map(d => d.date), [whole]);
+  const day = chosenDay && dates.includes(chosenDay) ? chosenDay : null;
+  const item = itemDays?.items.find(i => i.itemId === chosenItem) ?? null;
+  const at = day ? dates.indexOf(day) : null;
+  const cur = useMemo<Metrics | null>(() => (whole && item && itemDays ? metricsOfItem(whole, itemDays, item.itemId, plan.plans ?? []) : whole), [whole, item, itemDays, plan.plans]);
+
+  const clear = useCallback(() => { setDay(null); setItem(null); }, []);
+  useEffect(() => {
+    if (!day && !item) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.modal, .review-panel, .guide-layer, .popover')) clear(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [day, item, clear]);
 
   const p = cur?.production ?? null;
   const s = cur?.sales ?? null;
   const f = cur?.finance ?? null;
   const w = cur?.warehouse ?? null;
-  const dates = (p?.days ?? s?.days ?? f?.days ?? w?.days ?? []).map(d => d.date);
   const views = useMemo(() => Object.fromEntries(DAILY_DEPTS.map(d => [d, cur ? chartViews(d, cur)[0] : undefined])) as Record<Dept, ChartView | undefined>, [cur]);
-  const key = (color: string, label: string) => <span key={label}><i className="key" style={{ background: tone(color) }} />{label}</span>;
-  const legend = (dept: Dept, extra: Record<string, string> = {}) => views[dept]?.series.map(x => (x.line
-    ? <span key={x.key}><i className="key-line" />{x.label}</span> : key(x.color, `${x.label}${extra[x.key] ? ` ${extra[x.key]}` : ''}`)));
+  const statusOn = (dept: Dept, date: string): CellStatus => calendar?.depts.find(d => d.dept === dept)?.days.find(d => d.date === date)?.status ?? 'missing';
+  const noWork = (dept: Dept, date: string) => calendar?.depts.find(d => d.dept === dept)?.days.find(d => d.date === date)?.noActivity ?? false;
+
+  // Under the pointer, or on the chosen day, the legend turns into that day's numbers.
+  const point = hover !== null && hover < dates.length ? hover : at;
+  const key = (color: string, text: ReactNode, id: string) => <span key={id}><i className="key" style={{ background: tone(color) }} />{text}</span>;
+  const legend = (dept: Dept, extra: Record<string, string> = {}) => {
+    const series = views[dept]?.series ?? [];
+    if (point === null) {
+      return series.map(x => (x.line ? <span key={x.key}><i className="key-line" />{x.label}</span> : key(x.color, `${x.label}${extra[x.key] ? ` ${extra[x.key]}` : ''}`, x.key)));
+    }
+    const date = dates[point];
+    const when = <span key="day">{formatWeekday(date)}, {formatDateShort(date)}</span>;
+    const color = (k: string) => series.find(x => x.key === k)?.color ?? '';
+    const none = [when, <b key="none">{STATUS_NONE[statusOn(dept, date)] || 'нет данных'}</b>];
+    if (dept === 'production' && p) {
+      const d = p.days[point];
+      return d.reported ? [when, key(color('produced'), <b>{pieces(d.produced)}</b>, 'v'), ...(d.plan ? [<span key="plan">{pct(Math.round(((d.produced ?? 0) / d.plan) * 100))} плана</span>] : [])] : none;
+    }
+    if (dept === 'sales' && s) {
+      const d = s.days[point];
+      return d.reported ? [when, key(color('revenue'), <b>{d.revenueTiyn === null ? 'сумма не указана' : roundTiyn(d.revenueTiyn)}</b>, 'v'), <span key="n">{pieces(d.soldPieces)}</span>] : none;
+    }
+    if (dept === 'finance' && f) {
+      const d = f.days[point];
+      return d.reported ? [when, key(color('in'), <b>+{shortTiyn(d.inflow)}</b>, 'in'), key(color('out'), <b>−{shortTiyn(d.outflow)}</b>, 'out')] : none;
+    }
+    if (dept === 'warehouse' && w) {
+      const d = w.days[point];
+      return d.reported ? [when, key(color('in'), <b>+{roundKg(d.receivedG)}</b>, 'in'), key(color('out'), <b>−{roundKg(d.issuedG)}</b>, 'out')] : none;
+    }
+    return none;
+  };
   const director = isCompanyReviewer(me.grants);
 
   const stock = w ? (w.totalStockG !== null ? { grams: w.totalStockG, date: null as string | null } : lastStock(w)) : null;
   const low = w?.materials.filter(belowMin).length ?? 0;
+
+  /** The chosen day against the middle working day; a product is compared within the period only. */
+  const usual = (now: number | null, all: Array<{ date: string; value: number | null }>) => {
+    const base = usualValue(day!, all);
+    if (base !== null && now !== null && Math.abs(now / base - 1) < 0.01) return <span>как в обычный день</span>;
+    return <Delta d={base === null || now === 0 ? null : change(now, base)} title="К обычному рабочему дню" note="к обычному дню" />;
+  };
+  const dayHead = (dept: Dept, value: number | null, format: Headline['format'], sub: ReactNode): Headline => {
+    const date = day!;
+    const status = statusOn(dept, date);
+    if (value === null) return { value, format, none: 'нет данных', sub: <span>{date === today && status === 'missing' ? 'сегодня отчёт ещё не сдан' : STATUS_NONE[status] || 'отчёт без этих цифр'}</span> };
+    return { value, format, sub: noWork(dept, date) ? <span>в этот день не работали</span> : sub };
+  };
+  const head = (dept: Dept): Headline => {
+    if (dept === 'production') {
+      const d = at === null ? null : p!.days[at];
+      if (d) {
+        return dayHead(dept, d.produced, pieces, <>
+          {!!d.plan && d.produced !== null && <b className={d.produced >= d.plan ? 'num-good' : d.produced < d.plan * 0.8 ? 'num-warn' : ''}>{pct(Math.round((d.produced / d.plan) * 100))} плана</b>}
+          {usual(d.produced, [...(item ? [] : prev?.production?.days ?? []), ...p!.days].map(x => ({ date: x.date, value: x.produced })))}
+        </>);
+      }
+      return { value: p!.produced, format: pieces, sub: <>
+        {p!.planFactPct !== null && <b className={p!.planFactPct >= 100 ? 'num-good' : p!.planFactPct < 80 ? 'num-warn' : ''}>{pct(Math.round(p!.planFactPct))} плана</b>}
+        {p!.coverage.approved > 0 && <span>за {days(p!.coverage.approved)} с отчётами</span>}
+        {!item && <Delta d={change(p!.produced, prev?.production?.produced, p!.coverage, prev?.production?.coverage)} />}
+      </> };
+    }
+    if (dept === 'sales') {
+      const d = at === null ? null : s!.days[at];
+      if (d) {
+        // Sold without a sum of its own (days moved from v17): pieces are shown instead of a wrong zero.
+        if (d.reported && d.revenueTiyn === null) return dayHead(dept, d.soldPieces, pieces, <span>сумма по товару не указана</span>);
+        return dayHead(dept, d.revenueTiyn, roundTiyn, <><span>продано {pieces(d.soldPieces)}</span>{usual(d.revenueTiyn, [...(item ? [] : prev?.sales?.days ?? []), ...s!.days].map(x => ({ date: x.date, value: x.revenueTiyn })))}</>);
+      }
+      if (item && s!.revenueTiyn === null && s!.soldPieces !== null) return { value: s!.soldPieces, format: pieces, sub: <span>продано · сумма по товару указана не за все дни</span> };
+      return { value: s!.revenueTiyn, format: roundTiyn, sub: <>
+        <span>выручка{s!.soldPieces !== null ? ` · продано ${pieces(s!.soldPieces)}` : ''}</span>{!item && <Delta d={change(s!.revenueTiyn, prev?.sales?.revenueTiyn, s!.coverage, prev?.sales?.coverage)} />}
+      </> };
+    }
+    if (dept === 'finance') {
+      const d = at === null ? null : f!.days[at];
+      if (d) {
+        return d.reported && d.balance === null ? dayHead(dept, d.inflow, v => `+${roundTiyn(v)}`, <span>поступило · остаток неизвестен</span>)
+          : dayHead(dept, d.reported ? d.balance : null, roundTiyn, <span>на счетах и в кассе на конец дня</span>);
+      }
+      const b = f!.balance;
+      return { value: b.valueTiyn ?? b.lastKnownTiyn, format: roundTiyn, sub: <span>{b.valueTiyn !== null ? `на счетах и в кассе · на ${formatDateShort(b.asOf)}`
+        : b.lastKnownDate ? `на счетах и в кассе · последний известный, на ${formatDateShort(b.lastKnownDate)}` : b.reason ?? 'остаток неизвестен'}</span> };
+    }
+    const d = at === null ? null : w!.days[at];
+    if (d) {
+      return d.reported && d.stockG === null ? dayHead(dept, d.issuedG, roundKg, <span>выдано в цех · остаток неизвестен</span>)
+        : dayHead(dept, d.reported ? d.stockG : null, roundKg, <span>остаток на конец дня</span>);
+    }
+    return { value: stock?.grams ?? null, format: roundKg, sub: <>
+      {low > 0 && <b className="num-warn">{low} {plural(low, 'позиция', 'позиции', 'позиций')} ниже минимума</b>}
+      <span>{stock?.date ? `последний известный, на ${formatDateShort(stock.date)}` : stock ? `на ${formatDateShort(range.to)}` : 'остаток известен не по всем материалам'}</span>
+    </> };
+  };
+
+  const pickIndex = useCallback((i: number) => { setHover(null); setDay(d => (dates[i] ? (d === dates[i] ? null : dates[i]) : d)); }, [dates]);
+  const linked: Linked = { count: dates.length, hover, selected: at, onHover: setHover };
+  /** A day's report: a waiting one opens for review, any other one for reading. */
+  const openReport = (dept: Dept, date: string) => {
+    const waiting = reviews.list?.find(r => r.dept === dept && r.date === date);
+    if (waiting) reviews.open(waiting.id); else setOpen({ dept, date });
+  };
+  const panel = (dept: Dept, icon: IconName, title: string, coverage: { approved: number; expected: number }, extra?: Record<string, string>) => (
+    <DeptPanel key={dept} dept={dept} icon={icon} title={title} head={head(dept)} view={views[dept]} legend={legend(dept, extra)} coverage={coverage} linked={linked} onPick={pickIndex}
+      when={day ? `${formatWeekday(day)}, ${formatDateShort(day)}` : null} off={!!item && (dept === 'finance' || dept === 'warehouse')} action={day ? () => openReport(dept, day) : null} />
+  );
+  const swipe = useRef(0); // on a phone the bar is swiped to the next day
+  const step = (by: number) => { if (at !== null && dates[at + by]) setDay(dates[at + by]); };
 
   return (
     <div className="page page-summary">
@@ -109,21 +288,26 @@ export function OverviewPage() {
           <p className="eyebrow">{formatDayTitle(today)}</p>
           <div className="title-row"><h1>{director ? 'Что важно сегодня' : 'Сводка'}</h1><Help>
             <p>Все цифры — только по отчётам, которые подтвердил руководитель. Отправленные, но не проверенные отчёты сюда не попадают.</p>
-            <p>Период справа вверху: «Даты…» — любые два числа. Панели и графики сразу пересчитываются.</p>
-            <p>Пустой день на графике и пустая клетка значат «отчёта нет», а не ноль. Нажмите на день, чтобы открыть его отчёт.</p>
-            <p>Подробности участка — «Открыть →» на панели или раздел в меню.</p>
+            <p>Нажмите на день на графике или в календаре: все панели покажут этот день. Стрелки внизу листают дни, «Сбросить» возвращает весь период.</p>
+            <p>Нажмите на товар: выпуск и продажи останутся только по нему.</p>
+            <p>Пустой день значит «отчёта нет», а не ноль. Период выбирается справа вверху.</p>
           </Help></div>
         </div>
         <div data-guide="overview-period"><PeriodPicker today={today} preset={preset} range={range} onChange={update} /></div>
       </header>
 
       <div className="row-top">
-        <Attention plan={plan} onOpenDay={openDay} onPlan={() => setPlanning(true)} />
+        <Attention plan={plan} reviews={reviews} onOpenDay={(dept, date) => setOpen({ dept, date })} onPlan={() => setPlanning(true)} />
         {calendar && calendar.depts.length > 0 && (
           <article className="card cal-card">
             <div className="panel-head"><h2>Отчёты по дням</h2><span className="muted small">{rangeTitle(range)}</span></div>
-            <ReportCalendar calendar={calendar} today={today} onOpen={openDay} />
-            <p className="cal-hint">Нажмите на клетку — откроется отчёт участка за этот день. Пустая клетка значит «отчёта нет», а не ноль: такие дни не попадают в цифры ниже.</p>
+            <ReportCalendar calendar={calendar} today={today} selected={day}
+              hint={(status, correction) => ((status === 'submitted' || correction === 'submitted') && reviews.list ? 'Нажмите, чтобы проверить отчёт' : 'Нажмите, чтобы увидеть этот день')}
+              onOpen={(dept, date) => {
+                const waiting = reviews.list?.find(r => r.dept === dept && r.date === date);
+                if (waiting) reviews.open(waiting.id); else setDay(d => (d === date ? null : date));
+              }} />
+            <p className="cal-hint">{reviewer ? 'Жёлтая клетка открывает проверку, остальные показывают' : 'Нажмите на клетку, чтобы увидеть'} этот день на всех графиках. Пустая клетка значит «отчёта нет», а не ноль.</p>
           </article>
         )}
       </div>
@@ -133,49 +317,41 @@ export function OverviewPage() {
 
       {cur && (
         <>
-          <p className="period-note muted small">Показатели за {rangeTitle(range)} · только подтверждённые отчёты</p>
+          <p className="period-note muted small">{day ? `Показатели за ${formatDayTitle(day).toLowerCase()}` : `Показатели за ${rangeTitle(range)}`}{item ? ` · ${item.label}` : ''} · только подтверждённые отчёты</p>
           <div className="panels" data-guide="overview-metrics">
-            {p && (
-              <DeptPanel dept="production" icon="factory" title={DEPT_LABEL.production} value={pieces(p.produced)} dates={dates} view={views.production} onOpenDay={openDay}
-                coverage={p.coverage} legend={legend('production')}
-                sub={<>
-                  {p.planFactPct !== null && <b className={p.planFactPct >= 100 ? 'num-good' : p.planFactPct < 80 ? 'num-warn' : ''}>{pct(Math.round(p.planFactPct))} плана</b>}
-                  {p.coverage.approved > 0 && <span>за {days(p.coverage.approved)} с отчётами</span>}
-                  <Delta d={change(p.produced, prev?.production?.produced, p.coverage, prev?.production?.coverage)} />
-                </>} />
-            )}
-            {s && (
-              <DeptPanel dept="sales" icon="cart" title={DEPT_LABEL.sales} value={roundTiyn(s.revenueTiyn)} dates={dates} view={views.sales} onOpenDay={openDay}
-                coverage={s.coverage} legend={legend('sales')}
-                sub={<><span>выручка{s.soldPieces !== null ? ` · продано ${pieces(s.soldPieces)}` : ''}</span><Delta d={change(s.revenueTiyn, prev?.sales?.revenueTiyn, s.coverage, prev?.sales?.coverage)} /></>} />
-            )}
-            {f && (
-              <DeptPanel dept="finance" icon="wallet" title="Деньги" dates={dates} view={views.finance} onOpenDay={openDay} coverage={f.coverage}
-                value={roundTiyn(f.balance.valueTiyn ?? f.balance.lastKnownTiyn)}
-                legend={legend('finance', { in: shortTiyn(f.inflowTiyn), out: shortTiyn(f.outflowTiyn) })}
-                sub={<span>{f.balance.valueTiyn !== null ? `на счетах и в кассе · на ${formatDateShort(f.balance.asOf)}`
-                  : f.balance.lastKnownDate ? `на счетах и в кассе · последний известный, на ${formatDateShort(f.balance.lastKnownDate)}` : f.balance.reason ?? 'остаток неизвестен'}</span>} />
-            )}
-            {w && (
-              <DeptPanel dept="warehouse" icon="box" title="Склад сырья" dates={dates} view={views.warehouse} onOpenDay={openDay} coverage={w.coverage}
-                value={roundKg(stock?.grams)} legend={legend('warehouse')}
-                sub={<>
-                  {low > 0 && <b className="num-warn">{low} {plural(low, 'позиция', 'позиции', 'позиций')} ниже минимума</b>}
-                  <span>{stock?.date ? `последний известный, на ${formatDateShort(stock.date)}` : stock ? `на ${formatDateShort(range.to)}` : 'остаток известен не по всем материалам'}</span>
-                </>} />
-            )}
+            {p && panel('production', 'factory', DEPT_LABEL.production, p.coverage)}
+            {s && panel('sales', 'cart', DEPT_LABEL.sales, s.coverage)}
+            {f && panel('finance', 'wallet', 'Деньги', f.coverage, { in: shortTiyn(f.inflowTiyn), out: shortTiyn(f.outflowTiyn) })}
+            {w && panel('warehouse', 'box', 'Склад сырья', w.coverage)}
           </div>
-          <div className={`row-bottom${s && s.byItem.some(i => i.pieces > 0) && p ? '' : ' row-bottom-one'}`}>
-            {s && <BestSellers sales={s} />}
-            {p && <PlanCard plan={plan} progress={p.planByItem ?? []} onChanged={reload} />}
+          <div className={`row-bottom${itemDays?.items.length && p ? '' : ' row-bottom-one'}`}>
+            {itemDays && <Products data={itemDays} day={day} selected={item?.itemId ?? null} onSelect={setItem}
+              reported={{ production: at === null ? !!p?.coverage.approved : !!p?.days[at].reported, sales: at === null ? !!s?.coverage.approved : !!s?.days[at].reported }} />}
+            {whole?.production && <PlanCard plan={plan} progress={whole.production.planByItem ?? []} onChanged={reload} />}
           </div>
         </>
       )}
 
+      {(day || item) && (
+        <div className="pill" role="toolbar" aria-label="Что выбрано на сводке"
+          onTouchStart={e => { swipe.current = e.touches[0].clientX; }}
+          onTouchEnd={e => { const dx = e.changedTouches[0].clientX - swipe.current; if (Math.abs(dx) > 40) step(dx < 0 ? 1 : -1); }}>
+          {day && at !== null && <>
+            <button type="button" aria-label="День раньше" disabled={at === 0} onClick={() => step(-1)}><Icon name="left" /></button>
+            <span className="pill-day" aria-live="polite">{formatWeekday(day)}, {formatDateShort(day)}</span>
+            <button type="button" aria-label="День позже" disabled={at === dates.length - 1} onClick={() => step(1)}><Icon name="right" /></button>
+          </>}
+          {day && item && <i aria-hidden="true" />}
+          {item && <button type="button" className={day ? 'pill-item pill-short' : 'pill-item'} onClick={() => setItem(null)} aria-label={`Убрать товар: ${item.label}`} title="Убрать товар"><ItemThumb item={{ id: item.itemId, photo: item.photo }} size={28} /><span>{item.label}</span></button>}
+          <i aria-hidden="true" />
+          <button type="button" onClick={clear}>Сбросить</button>
+        </div>
+      )}
       {planning && plan.plans && (
         <PlanDialog plans={plan.plans} current={plan.current} onClose={() => setPlanning(false)} onSaved={() => { setPlanning(false); setPlanVersion(v => v + 1); reload(); }} />
       )}
-      {open && <DayDialog dept={open.dept} date={open.date} onClose={() => setOpen(null)} onChanged={reload} />}
+      {open && <DayDialog dept={open.dept} date={open.date} onClose={() => setOpen(null)} onChanged={() => { reload(); void reviews.reload(); }} />}
+      {reviews.ui}
     </div>
   );
 }

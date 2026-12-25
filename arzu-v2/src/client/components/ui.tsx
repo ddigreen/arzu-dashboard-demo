@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { NumberError, parseCount, parseScaled, scaledToInput } from '../../shared/numbers';
 import { STATUS_LABEL, type ReportStatus } from '../../shared/types';
 import { Icon, type IconName } from './Icon';
@@ -208,8 +208,28 @@ export function Confirm({ title, text, reasonLabel, confirmLabel, danger, onConf
 export function Segmented<T extends string>({ value, options, onChange, label }: {
   value: T; options: Array<{ value: T; label: string }>; onChange: (v: T) => void; label: string;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [mark, setMark] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  // The mark slides to the chosen option; it is measured, because options differ in width and may wrap.
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const place = () => {
+      const on = box.querySelector<HTMLElement>('button.active');
+      setMark(m => {
+        if (!on || !on.offsetWidth) return null;
+        const next = { left: on.offsetLeft, top: on.offsetTop, width: on.offsetWidth, height: on.offsetHeight };
+        return m && m.left === next.left && m.top === next.top && m.width === next.width && m.height === next.height ? m : next;
+      });
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [value, options.length]);
   return (
-    <div className="segmented" role="radiogroup" aria-label={label}>
+    <div className="segmented" role="radiogroup" aria-label={label} ref={ref}>
+      {mark && <i className="segmented-mark" style={{ width: mark.width, height: mark.height, transform: `translate(${mark.left}px, ${mark.top}px)` }} aria-hidden="true" />}
       {options.map(o => (
         <button key={o.value} type="button" role="radio" aria-checked={o.value === value}
           className={o.value === value ? 'active' : ''} onClick={() => onChange(o.value)}>{o.label}</button>

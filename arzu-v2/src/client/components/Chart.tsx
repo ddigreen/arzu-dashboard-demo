@@ -2,7 +2,7 @@ import { BarChart, LineChart } from 'echarts/charts';
 import { DataZoomComponent, GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
-import { useEffect, useRef } from 'react';
+import { type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef } from 'react';
 import { type Theme, currentTheme, useTheme } from '../theme';
 
 echarts.use([BarChart, LineChart, DataZoomComponent, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
@@ -36,13 +36,37 @@ function themed(value: unknown, theme: Theme): unknown {
   return value; // functions (formatters) and anything else stay as they are
 }
 
+/** Charts of the same days next to each other: they point at one day together and show the chosen one. */
+export interface Linked {
+  count: number;
+  hover: number | null;
+  selected: number | null;
+  onHover: (index: number | null) => void;
+}
+
+type Series = { name?: string; type?: string; data?: unknown[]; showSymbol?: boolean } & Record<string, unknown>;
+/** No tooltip (the numbers are written above the chart), the other days step back while one is chosen. */
+function linkedOption(option: echarts.EChartsCoreOption, selected: number | null): echarts.EChartsCoreOption {
+  const { tooltip: _tooltip, series, ...rest } = option as Record<string, unknown>;
+  return {
+    ...rest, animationDurationUpdate: 380, animationEasingUpdate: 'cubicOut',
+    series: ((series ?? []) as Series[]).map(s => ({
+      ...s, id: s.name, silent: true,
+      data: s.type !== 'bar' ? s.data : s.data?.map((value, i) => ({ value, itemStyle: { opacity: selected === null || i === selected ? 1 : 0.28 } })),
+    })),
+  };
+}
+
 /**
  * Thin React wrapper; a click on a bar/point reports the category (date) index.
  * `height` may be CSS ("100%" in a square tile); `zoom` adds wheel/pinch zoom and a range slider.
  */
-export function Chart({ option, height = 280, onPick, label, zoom = false }: {
-  option: echarts.EChartsCoreOption; height?: number | string; onPick?: (index: number) => void; label: string; zoom?: boolean;
+export function Chart({ option: plain, height = 280, onPick, label, zoom = false, linked }: {
+  option: echarts.EChartsCoreOption; height?: number | string; onPick?: (index: number) => void; label: string; zoom?: boolean; linked?: Linked;
 }) {
+  const isLinked = !!linked;
+  const selected = linked?.selected ?? null;
+  const option = useMemo(() => (isLinked ? linkedOption(plain, selected) : plain), [plain, isLinked, selected]);
   const ref = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
   const pick = useRef(onPick);
@@ -85,8 +109,44 @@ export function Chart({ option, height = 280, onPick, label, zoom = false }: {
           },
         ],
       } : {}),
-    }, { notMerge: true });
-  }, [option, theme, zoom]);
+    }, isLinked ? { replaceMerge: ['series'] } : { notMerge: true }); // the same series moves to its new values instead of starting over
+  }, [option, theme, zoom, isLinked]);
 
+  // The day under the pointer, marked in every linked chart.
+  const band = useRef<HTMLDivElement>(null);
+  const hover = linked?.hover ?? null;
+  const count = linked?.count ?? 0;
+  useEffect(() => {
+    const el = band.current;
+    if (!el) return;
+    const c = chart.current;
+    const x = hover !== null && hover < count ? c?.convertToPixel({ xAxisIndex: 0 }, hover) as number | undefined : undefined;
+    if (!c || x === undefined || !Number.isFinite(x)) { el.style.opacity = '0'; return; }
+    const step = count > 1 ? Math.abs((c.convertToPixel({ xAxisIndex: 0 }, 1) as number) - (c.convertToPixel({ xAxisIndex: 0 }, 0) as number)) : 40;
+    el.style.width = `${Math.max(3, step)}px`;
+    el.style.transform = `translateX(${x - step / 2}px)`;
+    el.style.opacity = '1';
+  }, [hover, count, option]);
+
+  if (linked) {
+    const { onHover } = linked;
+    const at = (e: PointerEvent<HTMLDivElement>) => {
+      const x = e.clientX - e.currentTarget.getBoundingClientRect().left;
+      const i = chart.current?.convertFromPixel({ xAxisIndex: 0 }, x) as number | undefined;
+      return i === undefined || !Number.isFinite(i) ? null : Math.max(0, Math.min(count - 1, Math.round(i)));
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const step = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+      if (step) { e.preventDefault(); onHover(Math.max(0, Math.min(count - 1, (hover ?? selected ?? count) + step))); }
+      else if (e.key === 'Enter' && hover !== null) { e.preventDefault(); onPick?.(hover); }
+    };
+    return (
+      <div className="chart chart-linked" style={{ height }} role="group" tabIndex={0} aria-label={`${label}. Стрелки выбирают день, Enter показывает его на всех графиках.`}
+        onPointerMove={e => { if (e.pointerType !== 'touch') onHover(at(e)); }} onPointerLeave={() => onHover(null)} onKeyDown={onKey} onBlur={() => onHover(null)}>
+        <div className="chart-band" ref={band} />
+        <div className="chart-canvas" ref={ref} />
+      </div>
+    );
+  }
   return <div className="chart" ref={ref} style={{ height }} role="img" aria-label={label} />;
 }

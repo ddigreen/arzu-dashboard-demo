@@ -3,6 +3,8 @@ import { DEPT_LABEL, DEPTS, can, canReadReports, type Dept } from '../../shared/
 import { addDays, formatDateShort } from '../../shared/dates';
 import { STATUS_LABEL, type ReportStatus, type ReportSummary } from '../../shared/types';
 import { api, errorText } from '../api';
+import { Icon } from '../components/Icon';
+import { DEPT_ICON, useReviews, verdictOf } from '../components/Review';
 import { DayDialog, reportPeriod, summaryOf } from '../components/ReportView';
 import { Banner, Confirm, Empty, Help, Skeleton, StatusBadge } from '../components/ui';
 import { useSession } from '../session';
@@ -13,15 +15,10 @@ export const summaryText = (r: ReportSummary): string => summaryOf(r);
 const time = (iso: string | null) => (iso ? new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 
 export function ReviewPage() {
-  const { dataVersion, refreshPulse } = useSession();
-  const [queue, setQueue] = useState<ReportSummary[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<{ dept: Dept; date: string } | null>(null);
+  const { refreshPulse } = useSession();
+  const reviews = useReviews(true);
+  const { list: queue, error, reload: load } = reviews;
   const [bulk, setBulk] = useState<Dept | null>(null);
-
-  const load = useCallback(async () => {
-    try { setQueue(await api.get<ReportSummary[]>('/review-queue')); setError(null); } catch (e) { setError(errorText(e)); }
-  }, []);
 
   // Several days of one department at once (a month loaded from Excel): approve them in one go.
   const groups = DEPTS.map(d => ({ dept: d, reports: (queue ?? []).filter(r => r.dept === d) })).filter(g => g.reports.length > 1);
@@ -35,18 +32,19 @@ export function ReviewPage() {
     refreshPulse();
     if (failed.length) throw new Error(`Не подтверждено ${failed.length}: ${failed.slice(0, 5).join('; ')}${failed.length > 5 ? '…' : ''}`);
   }
-  useEffect(() => { void load(); }, [load, dataVersion]);
 
   return (
     <div className="page page-narrow">
       <header className="page-head" data-guide="review-queue">
         <div>
           <div className="title-row"><h1>Проверка отчётов</h1><Help>
-            <p>Здесь отчёты, которые сотрудники отправили на проверку. Откройте отчёт и проверьте цифры.</p>
-            <p>«Подтвердить» — цифры попадут в «Сводку». «Вернуть» — сотрудник увидит вашу причину и исправит отчёт.</p>
+            <p>Здесь отчёты, которые сотрудники отправили на проверку. «Проверить подряд» открывает их один за другим.</p>
+            <p>У каждой цифры видно, сколько обычно бывает на этом участке. Жёлтым отмечено то, что стоит проверить.</p>
+            <p>«Принять» — цифры попадут в «Сводку». «Вернуть» — сотрудник увидит вашу причину и исправит отчёт. Решение можно отменить сразу после нажатия.</p>
           </Help></div>
           <p className="muted">Все отправленные отчёты за любые даты, сначала самые ранние.</p>
         </div>
+        {queue && queue.length > 0 && <button type="button" className="btn btn-primary" onClick={() => reviews.open()}>{queue.length > 1 ? 'Проверить подряд' : 'Проверить'}</button>}
       </header>
       {error && <Banner tone="error">{error}</Banner>}
       {!queue && !error && <Skeleton kind="list" />}
@@ -73,20 +71,24 @@ export function ReviewPage() {
           onConfirm={approveAll} onClose={() => setBulk(null)} />
       )}
       <ul className="queue">
-        {queue?.map(r => (
-          <li key={r.id}>
-            <button type="button" className="queue-item" onClick={() => setOpen({ dept: r.dept, date: r.date })}>
+        {queue?.map(r => {
+          const verdict = verdictOf(r, reviews.checks.get(r.id));
+          return (
+          <li key={r.id} className={reviews.leaving.has(r.id) ? 'gone' : ''}>
+            <button type="button" className="queue-item" onClick={() => reviews.open(r.id)}>
               <span className="queue-main">
-                <strong>{DEPT_LABEL[r.dept]}</strong> · {reportPeriod(r.dept, r.date)}
+                <Icon name={DEPT_ICON[r.dept]} /><strong>{DEPT_LABEL[r.dept]}</strong> · {reportPeriod(r.dept, r.date)}
                 {r.revisionNo > 1 && <span className="badge badge-correction">Исправление</span>}
               </span>
               <span className="queue-sum">{summaryText(r)}</span>
+              {r.dept !== 'accounting' && <span className={`flag flag-${verdict.tone}`}>{verdict.text}</span>}
               <span className="muted small">{r.submittedByName} · {time(r.submittedAt)}</span>
             </button>
           </li>
-        ))}
+          );
+        })}
       </ul>
-      {open && <DayDialog dept={open.dept} date={open.date} onClose={() => setOpen(null)} onChanged={() => { void load(); refreshPulse(); }} />}
+      {reviews.ui}
     </div>
   );
 }

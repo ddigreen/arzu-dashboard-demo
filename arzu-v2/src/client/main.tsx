@@ -6,6 +6,7 @@ import './styles.css';
 import './shell.css';
 import './summary.css';
 import './report.css';
+import './review.css';
 import { watchTableCards } from './tableCards';
 import { initTheme } from './theme';
 
