@@ -124,7 +124,7 @@ body:has(.pill) .page-summary { padding-bottom: 4.5rem; }
 .panel-num, .keys, .panel .chart { transition: opacity 0.25s; }
 .panel-off .panel-num, .panel-off .keys, .panel-off .chart { opacity: 0.3; }
 .panel-none { color: var(--muted); }
-.panel .keys { min-height: 1.3rem; }
+.panel .keys { min-height: 28px; align-items: center; gap: 0.2rem 0.6rem; }
 .panel .keys b { color: var(--ink); font-weight: 650; }
 .panel-num { min-height: 2.6rem; }
 .cell { transition: transform 0.16s var(--ease), opacity 0.2s, background-color 0.3s; }

@@ -7,12 +7,14 @@ import type { ItemDays, Metrics } from '../../shared/types';
 import { api } from '../api';
 import { Attention } from '../components/Attention';
 import { Chart, type Linked, tone } from '../components/Chart';
+import { ChartModal, SalesTable, StockTable, ViewSwitch, useChartView } from '../components/Detail';
 import { Icon, type IconName } from '../components/Icon';
 import { ItemThumb } from '../components/ItemThumb';
 import { DEPT_ROUTE } from '../components/Nav';
 import { PeriodPicker, type Range, rangeTitle, usePeriod } from '../components/Period';
 import { PlanCard, PlanDialog, usePlans } from '../components/PlanCard';
 import { type CellStatus, ReportCalendar, useCalendar } from '../components/ReportCalendar';
+import { MoreStats } from '../components/MoreStats';
 import { DayDialog } from '../components/ReportView';
 import { useReviews } from '../components/Review';
 import { Rolling } from '../components/Rolling';
@@ -21,41 +23,78 @@ import { type ChartView, belowMin, change, chartViews, days, lastStock, pct, pie
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 
-const NONE: ReadonlySet<string> = new Set();
 const SHOWN_ITEMS = 6;
 
 /** The headline of a panel: a number that rolls to its next value, or words when there is none. */
 interface Headline { value: number | null; format: (v: number) => string; none?: string; sub: ReactNode }
 
 /** One department on «Сводка»: the main number, what it means and a small chart of the days. */
-function DeptPanel({ dept, icon, title, head, view, legend, coverage, linked, onPick, when, off, action }: {
-  dept: Dept; icon: IconName; title: string; head: Headline; view: ChartView | undefined; legend: ReactNode;
-  coverage: { approved: number; expected: number }; linked: Linked; onPick: (index: number) => void;
-  /** The chosen day, written next to the title. */
-  when: string | null;
+function DeptPanel({ dept, icon, title, head, views, extra, none, dates, coverage, linked, onPick, onReport, off }: {
+  dept: Dept; icon: IconName; title: string; head: Headline; views: ChartView[];
+  /** Sums of the period next to the names in the legend. */
+  extra?: Record<string, string>;
+  /** Why a day has no numbers. */
+  none: (date: string) => string;
+  dates: string[]; coverage: { approved: number; expected: number }; linked: Linked;
+  onPick: (index: number) => void; onReport: (date: string) => void;
   /** This department has no numbers per product. */
   off: boolean;
-  /** With a day chosen: opens its report. */
-  action: (() => void) | null;
 }) {
-  const option = useMemo(() => view?.option(NONE, true), [view]);
+  const theme = useTheme();
+  const choice = useChartView(views);
+  const { view, hidden, toggle } = choice;
+  const [full, setFull] = useState(false);
+  const close = useCallback(() => setFull(false), []);
+  const option = useMemo(() => view?.option(hidden, true), [view, hidden]);
+  const drawn = !!option && linked.count > 1 && coverage.approved > 0;
+  const day = linked.selected === null ? null : dates[linked.selected];
+  const when = day && `${formatWeekday(day)}, ${formatDateShort(day)}`;
+
+  // Under the pointer, or on the chosen day, the legend turns into that day's numbers.
+  const point = linked.hover !== null && linked.hover < linked.count ? linked.hover : linked.selected;
+  const legend = () => {
+    const series = view!.series;
+    const texts = series.map(x => (point === null ? `${x.label}${extra?.[x.key] ? ` ${extra[x.key]}` : ''}` : x.at(point)));
+    const note = point === null ? null : view!.note?.(point);
+    return (
+      <>
+        {point !== null && <span>{formatWeekday(dates[point])}, {formatDateShort(dates[point])}</span>}
+        {point !== null && texts[0] === null && <b>{none(dates[point])}</b>}
+        {series.map((x, i) => {
+          if (texts[i] === null) return null;
+          const mark = x.line ? <i className="key-line" /> : <i className="key" style={{ background: tone(x.color, theme) }} />;
+          const text = point === null || x.line ? texts[i] : <b>{texts[i]}</b>;
+          return series.length > 1
+            ? <button key={x.key} type="button" className={`key-toggle${hidden.has(x.key) ? ' off' : ''}`} aria-pressed={!hidden.has(x.key)} title={`${hidden.has(x.key) ? 'Показать' : 'Скрыть'}: ${x.label}`} onClick={() => toggle(x.key)}>{mark}{text}</button>
+            : <span key={x.key}>{mark}{text}</span>;
+        })}
+        {note && <span>{note}</span>}
+      </>
+    );
+  };
+
   return (
     <article className={`card panel${off ? ' panel-off' : ''}`}>
       <div className="panel-head">
         <Icon name={icon} /><h2>{title}{when && <span className="muted">{when}</span>}</h2>
         {off ? <span className="muted small">по одному товару не считается</span>
-          : action ? <button type="button" className="panel-link" onClick={action}>Отчёт <span className="sr-only">{title}, {when}</span><span aria-hidden="true">→</span></button>
+          : day ? <button type="button" className="panel-link" onClick={() => onReport(day)}>Отчёт <span className="sr-only">{title}, {when}</span><span aria-hidden="true">→</span></button>
             : <a href={`#/${DEPT_ROUTE[dept as Exclude<Dept, 'accounting'>]}`}>Открыть <span className="sr-only">{title}</span><span aria-hidden="true">→</span></a>}
       </div>
       <p className="panel-num"><strong className={head.value === null && head.none ? 'panel-none' : ''}>{head.value === null ? head.none ?? '—' : <Rolling value={head.value} format={head.format} />}</strong><span>{head.sub}</span></p>
-      {option && linked.count > 1 && coverage.approved > 0 ? (
+      {drawn ? (
         <>
-          <div className="keys">{legend}</div>
-          <Chart option={option} height={170} label={view!.description} onPick={onPick} linked={linked} />
+          <div className="panel-tools">
+            <ViewSwitch views={views} choice={choice} compact />
+            <button type="button" className="icon-button" onClick={() => setFull(true)} aria-label={`Развернуть график: ${title}`} title="Развернуть график"><Icon name="expand" /></button>
+          </div>
+          <div className="keys">{legend()}</div>
+          <Chart option={option!} height={170} label={view!.description} onPick={onPick} linked={linked} />
         </>
       ) : (
         <p className="panel-empty">{coverage.approved === 0 ? 'За этот период нет подтверждённых отчётов. Это не ноль: данных ещё нет.' : 'График появится, когда в периоде будет больше одного дня.'}</p>
       )}
+      {full && <ChartModal title={title} views={views} choice={choice} onClose={close} onPick={i => { if (dates[i]) { close(); onReport(dates[i]); } }} />}
     </article>
   );
 }
@@ -130,7 +169,6 @@ const STATUS_NONE: Record<CellStatus, string> = {
 
 export function OverviewPage() {
   const { me, today, dataVersion } = useSession();
-  useTheme(); // legend swatches follow the theme
   const { preset, range, update } = usePeriod(today);
   const { cur: whole, prev, error, reload } = useMetrics(range, dataVersion);
   const calendar = useCalendar(range, dataVersion);
@@ -168,40 +206,14 @@ export function OverviewPage() {
   const s = cur?.sales ?? null;
   const f = cur?.finance ?? null;
   const w = cur?.warehouse ?? null;
-  const views = useMemo(() => Object.fromEntries(DAILY_DEPTS.map(d => [d, cur ? chartViews(d, cur)[0] : undefined])) as Record<Dept, ChartView | undefined>, [cur]);
+  // Defect and raw material are not kept per product: with one chosen, only the output is drawn.
+  const views = useMemo(() => Object.fromEntries(DAILY_DEPTS.map(d => {
+    const all = cur ? chartViews(d, cur) : [];
+    return [d, d === 'production' && item ? all.slice(0, 1) : all];
+  })) as Record<Dept, ChartView[]>, [cur, item]);
   const statusOn = (dept: Dept, date: string): CellStatus => calendar?.depts.find(d => d.dept === dept)?.days.find(d => d.date === date)?.status ?? 'missing';
   const noWork = (dept: Dept, date: string) => calendar?.depts.find(d => d.dept === dept)?.days.find(d => d.date === date)?.noActivity ?? false;
 
-  // Under the pointer, or on the chosen day, the legend turns into that day's numbers.
-  const point = hover !== null && hover < dates.length ? hover : at;
-  const key = (color: string, text: ReactNode, id: string) => <span key={id}><i className="key" style={{ background: tone(color) }} />{text}</span>;
-  const legend = (dept: Dept, extra: Record<string, string> = {}) => {
-    const series = views[dept]?.series ?? [];
-    if (point === null) {
-      return series.map(x => (x.line ? <span key={x.key}><i className="key-line" />{x.label}</span> : key(x.color, `${x.label}${extra[x.key] ? ` ${extra[x.key]}` : ''}`, x.key)));
-    }
-    const date = dates[point];
-    const when = <span key="day">{formatWeekday(date)}, {formatDateShort(date)}</span>;
-    const color = (k: string) => series.find(x => x.key === k)?.color ?? '';
-    const none = [when, <b key="none">{STATUS_NONE[statusOn(dept, date)] || 'нет данных'}</b>];
-    if (dept === 'production' && p) {
-      const d = p.days[point];
-      return d.reported ? [when, key(color('produced'), <b>{pieces(d.produced)}</b>, 'v'), ...(d.plan ? [<span key="plan">{pct(Math.round(((d.produced ?? 0) / d.plan) * 100))} плана</span>] : [])] : none;
-    }
-    if (dept === 'sales' && s) {
-      const d = s.days[point];
-      return d.reported ? [when, key(color('revenue'), <b>{d.revenueTiyn === null ? 'сумма не указана' : roundTiyn(d.revenueTiyn)}</b>, 'v'), <span key="n">{pieces(d.soldPieces)}</span>] : none;
-    }
-    if (dept === 'finance' && f) {
-      const d = f.days[point];
-      return d.reported ? [when, key(color('in'), <b>+{shortTiyn(d.inflow)}</b>, 'in'), key(color('out'), <b>−{shortTiyn(d.outflow)}</b>, 'out')] : none;
-    }
-    if (dept === 'warehouse' && w) {
-      const d = w.days[point];
-      return d.reported ? [when, key(color('in'), <b>+{roundKg(d.receivedG)}</b>, 'in'), key(color('out'), <b>−{roundKg(d.issuedG)}</b>, 'out')] : none;
-    }
-    return none;
-  };
   const director = isCompanyReviewer(me.grants);
 
   const stock = w ? (w.totalStockG !== null ? { grams: w.totalStockG, date: null as string | null } : lastStock(w)) : null;
@@ -275,8 +287,8 @@ export function OverviewPage() {
     if (waiting) reviews.open(waiting.id); else setOpen({ dept, date });
   };
   const panel = (dept: Dept, icon: IconName, title: string, coverage: { approved: number; expected: number }, extra?: Record<string, string>) => (
-    <DeptPanel key={dept} dept={dept} icon={icon} title={title} head={head(dept)} view={views[dept]} legend={legend(dept, extra)} coverage={coverage} linked={linked} onPick={pickIndex}
-      when={day ? `${formatWeekday(day)}, ${formatDateShort(day)}` : null} off={!!item && (dept === 'finance' || dept === 'warehouse')} action={day ? () => openReport(dept, day) : null} />
+    <DeptPanel key={dept} dept={dept} icon={icon} title={title} head={head(dept)} views={views[dept]} extra={extra} none={date => STATUS_NONE[statusOn(dept, date)] || 'нет данных'} dates={dates} coverage={coverage}
+      linked={linked} onPick={pickIndex} onReport={date => openReport(dept, date)} off={!!item && (dept === 'finance' || dept === 'warehouse')} />
   );
   const swipe = useRef(0); // on a phone the bar is swiped to the next day
   const step = (by: number) => { if (at !== null && dates[at + by]) setDay(dates[at + by]); };
@@ -290,6 +302,7 @@ export function OverviewPage() {
             <p>Все цифры — только по отчётам, которые подтвердил руководитель. Отправленные, но не проверенные отчёты сюда не попадают.</p>
             <p>Нажмите на день на графике или в календаре: все панели покажут этот день. Стрелки внизу листают дни, «Сбросить» возвращает весь период.</p>
             <p>Нажмите на товар: выпуск и продажи останутся только по нему.</p>
+            <p>Кнопки над графиком меняют, что он показывает, а названия под ними включают и выключают линии. Значок со стрелками открывает график на весь экран.</p>
             <p>Пустой день значит «отчёта нет», а не ноль. Период выбирается справа вверху.</p>
           </Help></div>
         </div>
@@ -324,11 +337,15 @@ export function OverviewPage() {
             {f && panel('finance', 'wallet', 'Деньги', f.coverage, { in: shortTiyn(f.inflowTiyn), out: shortTiyn(f.outflowTiyn) })}
             {w && panel('warehouse', 'box', 'Склад сырья', w.coverage)}
           </div>
+          <MoreStats whole={whole!} sales={s} at={at} when={day ? `${formatWeekday(day)}, ${formatDateShort(day)}` : rangeTitle(range)} item={!!item}
+            none={(dept, date) => STATUS_NONE[statusOn(dept, date)] || 'нет данных'} />
           <div className={`row-bottom${itemDays?.items.length && p ? '' : ' row-bottom-one'}`}>
             {itemDays && <Products data={itemDays} day={day} selected={item?.itemId ?? null} onSelect={setItem}
               reported={{ production: at === null ? !!p?.coverage.approved : !!p?.days[at].reported, sales: at === null ? !!s?.coverage.approved : !!s?.days[at].reported }} />}
             {whole?.production && <PlanCard plan={plan} progress={whole.production.planByItem ?? []} onChanged={reload} />}
           </div>
+          {whole?.sales && <SalesTable sales={whole.sales} fold="sales" title={`Продажи по товарам за ${rangeTitle(range)}`} />}
+          {whole?.warehouse && <StockTable w={whole.warehouse} to={range.to} fold="stock" />}
         </>
       )}
 

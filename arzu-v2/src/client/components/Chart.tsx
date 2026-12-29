@@ -116,17 +116,19 @@ export function Chart({ option: plain, height = 280, onPick, label, zoom = false
   const band = useRef<HTMLDivElement>(null);
   const hover = linked?.hover ?? null;
   const count = linked?.count ?? 0;
+  // Bars step back around the chosen day; a line has nothing to dim, so its day keeps the mark.
+  const marked = hover ?? (((plain as { series?: Series[] }).series ?? []).some(s => s.type === 'bar') ? null : selected);
   useEffect(() => {
     const el = band.current;
     if (!el) return;
     const c = chart.current;
-    const x = hover !== null && hover < count ? c?.convertToPixel({ xAxisIndex: 0 }, hover) as number | undefined : undefined;
+    const x = marked !== null && marked < count ? c?.convertToPixel({ xAxisIndex: 0 }, marked) as number | undefined : undefined;
     if (!c || x === undefined || !Number.isFinite(x)) { el.style.opacity = '0'; return; }
     const step = count > 1 ? Math.abs((c.convertToPixel({ xAxisIndex: 0 }, 1) as number) - (c.convertToPixel({ xAxisIndex: 0 }, 0) as number)) : 40;
     el.style.width = `${Math.max(3, step)}px`;
     el.style.transform = `translateX(${x - step / 2}px)`;
     el.style.opacity = '1';
-  }, [hover, count, option]);
+  }, [marked, count, option]);
 
   if (linked) {
     const { onHover } = linked;

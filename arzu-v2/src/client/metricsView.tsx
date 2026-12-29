@@ -9,7 +9,7 @@ import type { Coverage, Metrics } from '../shared/types';
 import { api, errorText } from './api';
 import { COLORS } from './components/Chart';
 import { type Range, spanDays } from './components/Period';
-import { kg, pieces, tiyn } from './format';
+import { kg, pct, pieces, roundKg, roundTiyn, shortTiyn, tiyn } from './format';
 
 export * from './format';
 
@@ -51,9 +51,14 @@ export function useMetrics(range: Range, dataVersion: number) {
 export interface ChartView {
   key: string;
   label: string;
+  /** The label where the department is already named and the room is small. */
+  short?: string;
   /** Read out by screen readers. */
   description: string;
-  series: Array<{ key: string; label: string; color: string; line?: boolean }>;
+  /** `at` is the short value of one day for the legend, null when that day has none. */
+  series: Array<{ key: string; label: string; color: string; line?: boolean; at: (index: number) => string | null }>;
+  /** One more fact about the day next to the legend: pieces next to money. */
+  note?: (index: number) => string | null;
   /** `hidden` series are left out; `compact` is the small chart of «Сводка». */
   option: (hidden: ReadonlySet<string>, compact: boolean) => Record<string, unknown>;
 }
@@ -112,7 +117,13 @@ export function chartViews(dept: Dept, m: Metrics): ChartView[] {
     return [
       {
         key: 'output', label: 'Выпуск', description: 'График выпуска по дням',
-        series: [{ key: 'produced', label: 'Выпуск', color: COLORS.blue }, ...(hasPlan ? [{ key: 'plan', label: 'План', color: COLORS.muted, line: true }] : [])],
+        series: [
+          { key: 'produced', label: 'Выпуск', color: COLORS.blue, at: i => (d[i].reported ? pieces(d[i].produced) : null) },
+          ...(hasPlan ? [{
+            key: 'plan', label: 'План', color: COLORS.muted, line: true,
+            at: (i: number) => (!d[i].plan ? null : d[i].reported ? `${pct(Math.round(((d[i].produced ?? 0) / d[i].plan!) * 100))} плана` : `план ${pieces(d[i].plan)}`),
+          }] : []),
+        ],
         option: (hidden, compact) => ({
           ...base(dates, tip, count, compact, 'шт.'),
           series: [
@@ -125,11 +136,11 @@ export function chartViews(dept: Dept, m: Metrics): ChartView[] {
         }),
       },
       {
-        key: 'defect', label: 'Брак', description: 'График брака по дням', series: [{ key: 'defect', label: 'Брак', color: COLORS.orange }],
+        key: 'defect', label: 'Брак', description: 'График брака по дням', series: [{ key: 'defect', label: 'Брак', color: COLORS.orange, at: i => (d[i].reported ? pieces(d[i].defect) : null) }],
         option: (_hidden, compact) => ({ ...base(dates, tip, count, compact, 'шт.'), series: [bars('Брак', COLORS.orange, d.map(x => x.defect))] }),
       },
       {
-        key: 'raw', label: 'Сырьё в работу', description: 'График расхода сырья по дням', series: [{ key: 'raw', label: 'Сырьё в работу', color: COLORS.blue }],
+        key: 'raw', label: 'Сырьё в работу', description: 'График расхода сырья по дням', series: [{ key: 'raw', label: 'Сырьё в работу', color: COLORS.blue, at: i => (d[i].reported ? kg(d[i].rawUsedG) : null) }],
         option: (_hidden, compact) => ({
           ...base(dates, i => (d[i].reported ? [`Сырьё в работу: <b>${kg(d[i].rawUsedG)}</b>`] : [NO_REPORT]), kgAxis, compact, 'кг'),
           series: [bars('Сырьё в работу', COLORS.blue, d.map(x => x.rawUsedG))],
@@ -143,11 +154,12 @@ export function chartViews(dept: Dept, m: Metrics): ChartView[] {
     const tip = (i: number) => (d[i].reported ? [`Выручка: <b>${tiyn(d[i].revenueTiyn)}</b>`, `Продано: <b>${pieces(d[i].soldPieces)}</b>`] : [NO_REPORT]);
     return [
       {
-        key: 'revenue', label: 'Выручка', description: 'График выручки по дням', series: [{ key: 'revenue', label: 'Выручка по дням', color: COLORS.blue }],
+        key: 'revenue', label: 'Выручка', description: 'График выручки по дням', series: [{ key: 'revenue', label: 'Выручка по дням', color: COLORS.blue, at: i => (!d[i].reported ? null : d[i].revenueTiyn === null ? 'сумма не указана' : roundTiyn(d[i].revenueTiyn)) }],
+        note: i => (d[i].reported ? pieces(d[i].soldPieces) : null),
         option: (_hidden, compact) => ({ ...base(dates, tip, moneyAxis, compact, '₸'), series: [bars('Выручка', COLORS.blue, d.map(x => x.revenueTiyn))] }),
       },
       {
-        key: 'sold', label: 'Штуки', description: 'График проданных штук по дням', series: [{ key: 'sold', label: 'Продано, шт.', color: COLORS.blue }],
+        key: 'sold', label: 'Штуки', description: 'График проданных штук по дням', series: [{ key: 'sold', label: 'Продано, шт.', color: COLORS.blue, at: i => (d[i].reported ? pieces(d[i].soldPieces) : null) }],
         option: (_hidden, compact) => ({ ...base(dates, tip, count, compact, 'шт.'), series: [bars('Продано', COLORS.blue, d.map(x => x.soldPieces))] }),
       },
     ];
@@ -162,7 +174,10 @@ export function chartViews(dept: Dept, m: Metrics): ChartView[] {
     return [
       {
         key: 'flow', label: 'Поступило и выплачено', description: 'График поступлений и выплат по дням',
-        series: [{ key: 'in', label: 'Поступило', color: COLORS.blue }, { key: 'out', label: 'Выплачено', color: COLORS.orange }],
+        series: [
+          { key: 'in', label: 'Поступило', color: COLORS.blue, at: i => (d[i].reported ? `+${shortTiyn(d[i].inflow)}` : null) },
+          { key: 'out', label: 'Выплачено', color: COLORS.orange, at: i => (d[i].reported ? `−${shortTiyn(d[i].outflow)}` : null) },
+        ],
         option: (hidden, compact) => ({
           ...base(dates, tip, moneyAxis, compact, '₸'),
           series: [
@@ -172,7 +187,7 @@ export function chartViews(dept: Dept, m: Metrics): ChartView[] {
         }),
       },
       {
-        key: 'balance', label: 'Остаток денег', description: 'График остатка денег по дням', series: [{ key: 'balance', label: 'Остаток на конец дня', color: COLORS.blue }],
+        key: 'balance', label: 'Остаток денег', short: 'Остаток', description: 'График остатка денег по дням', series: [{ key: 'balance', label: 'Остаток на конец дня', color: COLORS.blue, at: i => (d[i].balance === null ? null : roundTiyn(d[i].balance)) }],
         option: (_hidden, compact) => ({ ...base(dates, tip, moneyAxis, compact, '₸'), series: [line('Остаток', d.map(x => x.balance))] }),
       },
     ];
@@ -187,7 +202,10 @@ export function chartViews(dept: Dept, m: Metrics): ChartView[] {
     return [
       {
         key: 'moves', label: 'Приход и выдача', description: 'График прихода и выдачи сырья по дням',
-        series: [{ key: 'in', label: 'Приход', color: COLORS.blue }, { key: 'out', label: 'Выдано в цех', color: COLORS.orange }],
+        series: [
+          { key: 'in', label: 'Приход', color: COLORS.blue, at: i => (d[i].reported ? `+${roundKg(d[i].receivedG)}` : null) },
+          { key: 'out', label: 'Выдано в цех', color: COLORS.orange, at: i => (d[i].reported ? `−${roundKg(d[i].issuedG)}` : null) },
+        ],
         option: (hidden, compact) => ({
           ...base(dates, tip, kgAxis, compact, 'кг'),
           series: [
@@ -197,7 +215,7 @@ export function chartViews(dept: Dept, m: Metrics): ChartView[] {
         }),
       },
       {
-        key: 'stock', label: 'Остаток сырья', description: 'График остатка сырья по дням', series: [{ key: 'stock', label: 'Остаток на конец дня', color: COLORS.blue }],
+        key: 'stock', label: 'Остаток сырья', short: 'Остаток', description: 'График остатка сырья по дням', series: [{ key: 'stock', label: 'Остаток на конец дня', color: COLORS.blue, at: i => (d[i].stockG === null ? null : roundKg(d[i].stockG)) }],
         option: (_hidden, compact) => ({ ...base(dates, tip, kgAxis, compact, 'кг'), series: [line('Остаток', d.map(x => x.stockG))] }),
       },
     ];
