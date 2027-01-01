@@ -5,6 +5,7 @@ import { Icon } from './components/Icon';
 import { GuidedTour } from './components/GuidedTour';
 import { BottomTabs, TopBar, navFor } from './components/Nav';
 import { Reminders } from './components/Reminders';
+import { SearchDialog } from './components/SearchDialog';
 import { Banner, Skeleton } from './components/ui';
 import { reloadOnce } from './lazyLoad';
 import { LoadErrorBoundary } from './components/LoadError';
@@ -90,6 +91,8 @@ export function App() {
   const [guideRequest, setGuideRequest] = useState(0);
   const [guideNotice, setGuideNotice] = useState<string | null>(null);
   const guideNavigate = useCallback((next: Route) => navigate(next, true), []);
+  const [searching, setSearching] = useState(false);
+  const closeSearch = useCallback(() => setSearching(false), []);
   const lastChange = useRef<string | null>(null);
   const route = useRoute();
   const theme = useTheme();
@@ -97,7 +100,7 @@ export function App() {
   const [welcomeUsed, setWelcomeUsed] = useState(false);
 
   // Nothing of one person's session is shown to the next one.
-  const reset = useCallback(() => { setPulse(null); lastChange.current = null; setGuideRequest(0); setGuideNotice(null); }, []);
+  const reset = useCallback(() => { setPulse(null); lastChange.current = null; setGuideRequest(0); setGuideNotice(null); setSearching(false); }, []);
 
   useEffect(() => {
     api.get<{ user: Me; today: string }>('/me')
@@ -144,6 +147,17 @@ export function App() {
     if (welcomeOpen) return;
     if (me && nav.length && route !== 'profile' && (!route || !nav.some(n => n.route === route))) navigate(nav[0].route);
   }, [me, nav, route, welcomeOpen]);
+  // Ctrl+K or ⌘K opens the search, unless another window is already open.
+  useEffect(() => {
+    if (!me) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.code !== 'KeyK') return; // by the key's place: the Russian layout has «л» there
+      e.preventDefault();
+      if (!document.querySelector('.modal, .review-panel, .guide-layer')) setSearching(true);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [me]);
   // A new section starts from its top, like a new page.
   useEffect(() => { window.scrollTo(0, 0); }, [route]);
 
@@ -190,7 +204,7 @@ export function App() {
     <SessionContext.Provider value={session}>
       <div className="layout">
         <a className="skip-link" href="#content" onClick={e => { e.preventDefault(); document.getElementById('content')?.focus(); }}>К содержанию</a>
-        <TopBar me={me} nav={nav} current={current} title={title} badge={badge} themeButton={themeButton} onGuide={startGuide} onLogout={() => void logout()} />
+        <TopBar me={me} nav={nav} current={current} title={title} badge={badge} themeButton={themeButton} onSearch={() => setSearching(true)} onGuide={startGuide} onLogout={() => void logout()} />
         <main className="content" id="content" tabIndex={-1}>
           {guideNotice && <div className="guide-notice"><Banner action={<button type="button" className="btn btn-small" onClick={() => setGuideNotice(null)}>Понятно</button>}>{guideNotice}</Banner></div>}
           {current !== 'report' && <Reminders list={session.reminders} />}
@@ -213,6 +227,7 @@ export function App() {
         </main>
         <BottomTabs nav={nav} current={current} badge={badge} />
       </div>
+      {searching && <SearchDialog nav={nav} onClose={closeSearch} />}
       <GuidedTour key={guideStorageKey(me)} me={me} routes={nav.map(n => n.route)} route={current} request={guideRequest}
         onNavigate={guideNavigate} onNotice={setGuideNotice} />
     </SessionContext.Provider>

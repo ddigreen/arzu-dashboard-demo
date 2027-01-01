@@ -4,10 +4,12 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react
 import type { Dept } from '../../shared/depts';
 import { formatDateLong, formatDateShort } from '../../shared/dates';
 import { formatCount, formatGramsAsKg, formatMgAsKg, formatTiyn } from '../../shared/numbers';
+import { pendingReports } from '../../shared/pending';
 import type { Coverage, Metrics, PnlMonth, Task } from '../../shared/types';
 import { api } from '../api';
 import { Chart } from '../components/Chart';
 import { ChartLegend, ChartModal, SalesTable, Stat, StockTable, ViewSwitch, useChartView } from '../components/Detail';
+import { EmptyChart } from '../components/EmptyChart';
 import { Icon, type IconName } from '../components/Icon';
 import { ProfitStat, usePnl } from '../components/MoreStats';
 import { PeriodPicker, rangeTitle, usePeriod } from '../components/Period';
@@ -17,6 +19,7 @@ import { DayDialog } from '../components/ReportView';
 import { TaskProgress } from '../components/TasksPanel';
 import { Banner, Help, Skeleton } from '../components/ui';
 import { type ChartView, change, chartViews, days, kg, lastStock, pct, pieces, roundKg, signedKg, tiyn, useMetrics } from '../metricsView';
+import { useLinkParams } from '../router';
 import { useSession } from '../session';
 
 type PageDept = Exclude<Dept, 'accounting'>;
@@ -28,6 +31,7 @@ const HEAD: Record<PageDept, { title: string; icon: IconName; sub: string; help:
 };
 
 function coverageText(c: Coverage) {
+  if (!c.approved) return 'За этот период нет подтверждённых отчётов: это не ноль, данных ещё нет.';
   if (c.approved === c.expected) return c.expected === 1 ? 'Отчёт за день подтверждён.' : `Подтверждены все ${days(c.expected)}.`;
   return `Подтверждено ${c.approved} из ${days(c.expected)}: в цифры вошли только они.`;
 }
@@ -177,6 +181,8 @@ export function DeptPage({ dept }: { dept: PageDept }) {
   const plan = usePlans(0);
   const [open, setOpen] = useState<string | null>(null);
   const pnl = usePnl(dept === 'finance');
+  const [found, setFound] = useState<string | null>(null);
+  useLinkParams('warehouse', ['item'], link => setFound(link.item ?? null));
 
   const head = HEAD[dept];
   const block = cur ? { production: cur.production, warehouse: cur.warehouse, sales: cur.sales, finance: cur.finance }[dept] : null;
@@ -204,6 +210,7 @@ export function DeptPage({ dept }: { dept: PageDept }) {
         <>
           <Stats dept={dept} m={cur} prev={prev} pnl={pnl} />
           <p className={`coverage-line${block.coverage.approved < block.coverage.expected ? ' coverage-part' : ''}`}><Icon name={block.coverage.approved < block.coverage.expected ? 'calendar' : 'done'} />{coverageText(block.coverage)}</p>
+          {empty && calendar && <section className="card"><EmptyChart dept={dept} pending={pendingReports(calendar.depts.find(d => d.dept === dept))} onReview={setOpen} /></section>}
           {views.length > 0 && dates.length > 1 && !empty && <BigChart key={dept} views={views} dates={dates} onOpen={setOpen} />}
           {calendar && (
             <section className="card">
@@ -218,7 +225,7 @@ export function DeptPage({ dept }: { dept: PageDept }) {
             </div>
           )}
           {dept === 'sales' && cur.sales && <><SalesTable sales={cur.sales} /><DeptTasks dept="sales" version={dataVersion} /></>}
-          {dept === 'warehouse' && cur.warehouse && <StockTable w={cur.warehouse} to={range.to} />}
+          {dept === 'warehouse' && cur.warehouse && <StockTable w={cur.warehouse} to={range.to} found={found} />}
           <DaysTable dept={dept} m={cur} onOpen={setOpen} />
         </>
       )}

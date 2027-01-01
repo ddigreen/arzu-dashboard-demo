@@ -6,8 +6,10 @@ import { formatTiyn, parseMoneyToTiyn, scaledToInput } from '../../shared/number
 import type { Article, Cashflow, Counterparty, PnlMonth, Receivable } from '../../shared/types';
 import { api, errorText } from '../api';
 import { COLORS, Chart } from '../components/Chart';
+import { useFoundRow } from '../components/Detail';
 import { monthTitle } from '../components/ReportView';
 import { Banner, Empty, Field, Help, Modal, Segmented, Skeleton } from '../components/ui';
+import { hashParam, useLinkParams } from '../router';
 import { useSession } from '../session';
 import { DayEditor } from './ReportPage';
 
@@ -193,7 +195,7 @@ function CashTab({ articles }: { articles: Article[] }) {
 
 // ---------------- customer debts ----------------
 
-function DebtsTab() {
+function DebtsTab({ found }: { found: string | null }) {
   const { today, dataVersion } = useSession();
   const [asOf, setAsOf] = useState(today);
   const [rows, setRows] = useState<Receivable[] | null>(null);
@@ -202,6 +204,7 @@ function DebtsTab() {
     api.get<Receivable[]>(`/accounting/receivables?asOf=${asOf}`).then(r => { setRows(r); setError(null); }, e => setError(errorText(e)));
   }, [asOf, dataVersion]);
   const total = rows?.reduce((s, r) => s + Math.max(0, r.debtTiyn), 0) ?? 0;
+  useFoundRow(found, !!rows);
   return (
     <>
       <div className="filters"><label>На дату <input type="date" value={asOf} max={today} onChange={e => e.target.value && setAsOf(e.target.value)} /></label></div>
@@ -220,7 +223,7 @@ function DebtsTab() {
             <table className="table table-cards">
               <thead><tr><th>Покупатель</th><th className="num">Начальный</th><th className="num">Продано</th><th className="num">Оплачено</th><th className="num">Долг</th><th>Последняя оплата</th></tr></thead>
               <tbody>{rows.map(r => (
-                <tr key={r.key}>
+                <tr key={r.key} data-found={r.key === found || undefined}>
                   <td>{r.name}{r.bin && <div className="muted small">БИН {r.bin}</div>}{!r.counterpartyId && <div className="muted small">нет в справочнике</div>}</td>
                   <td className="num">{r.openingTiyn ? formatTiyn(r.openingTiyn) : '—'}</td>
                   <td className="num">{formatTiyn(r.salesTiyn)}</td>
@@ -357,11 +360,17 @@ function DirectoriesTab({ articles, reloadArticles }: { articles: Article[]; rel
   );
 }
 
+const tabOf = (name: string | null): Tab | null => (['pnl', 'cash', 'debts', 'month', 'dirs'] as const).find(t => t === name) ?? null;
+
 export function AccountingPage() {
   const { me } = useSession();
   const accountant = can(me.grants, 'enter', 'accounting');
   const director = me.grants.some(g => (g.permission === 'review' && g.dept === '*') || g.permission === 'admin');
-  const [tab, setTab] = useState<Tab>('pnl');
+  const [tab, setTab] = useState<Tab>(() => tabOf(hashParam('tab')) ?? 'pnl');
+  const [found, setFound] = useState<string | null>(null); // the customer a search result points at
+  useLinkParams('accounting', ['tab', 'who'], link => { const t = tabOf(link.tab ?? null); if (t) setTab(t); setFound(link.who ?? null); });
+  // On a phone the tabs are wider than the screen: the open one comes into view.
+  useEffect(() => { document.querySelector('.tabs .active')?.scrollIntoView({ inline: 'center', block: 'nearest' }); }, [tab]);
   const [articles, setArticles] = useState<Article[]>([]);
   const loadArticles = useCallback(() => { api.get<Article[]>('/articles').then(setArticles, () => setArticles([])); }, []);
   useEffect(() => { loadArticles(); }, [loadArticles]);
@@ -389,7 +398,7 @@ export function AccountingPage() {
       </nav>
       {tab === 'pnl' && <PnlTab />}
       {tab === 'cash' && <CashTab articles={articles} />}
-      {tab === 'debts' && <DebtsTab />}
+      {tab === 'debts' && <DebtsTab found={found} />}
       {tab === 'month' && <MonthTab />}
       {tab === 'dirs' && <DirectoriesTab articles={articles} reloadArticles={loadArticles} />}
     </div>

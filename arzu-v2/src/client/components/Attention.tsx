@@ -21,7 +21,7 @@ interface Line {
   title: string;
   why: ReactNode;
   /** One next step: a link, or a button. */
-  action?: { label: string; href?: string; run?: () => void; primary?: boolean };
+  action?: { label: string; href?: string; run?: () => void };
   /** More details under the line, opened by a button with this name. */
   details?: { label: string; body: ReactNode };
 }
@@ -33,11 +33,16 @@ const EVENING = 17; // before this hour a missing report for today is normal
 
 const list = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} и ${names.at(-1)}`);
 const late = (s: DayStatus['depts'][number]) => s.status === 'missing' || s.status === 'draft' || s.status === 'returned';
-const reason = (s: DayStatus['depts'][number]) => {
-  const who = s.author ?? s.responsible.join(', ');
-  if (s.status === 'draft') return `${DEPT_LABEL[s.dept]} — черновик не отправлен${who ? ` (${who})` : ''}`;
-  if (s.status === 'returned') return `${DEPT_LABEL[s.dept]} — ждёт исправления${who ? ` (${who})` : ''}`;
-  return `${DEPT_LABEL[s.dept]} — ${who ? `отвечает ${who}` : 'никто не назначен'}`;
+/** Only what the title does not say; everyone responsible is under «Кто ответственный». */
+const reasons = (rows: DayStatus['depts']) => {
+  const notes = rows.flatMap(s => {
+    if (s.status === 'draft') return [`${DEPT_LABEL[s.dept]} — черновик не отправлен${s.author ? ` (${s.author})` : ''}`];
+    if (s.status === 'returned') return [`${DEPT_LABEL[s.dept]} — ждёт исправления${s.author ? ` (${s.author})` : ''}`];
+    return s.responsible.length ? [] : [`${DEPT_LABEL[s.dept]} — никто не назначен`];
+  });
+  if (notes.length) return notes.join(' · ');
+  const names = [...new Set(rows.flatMap(s => s.responsible))];
+  return names.length <= 2 ? `Вносят: ${list(names)}` : `Вносят ${names.length} ${plural(names.length, 'сотрудник', 'сотрудника', 'сотрудников')}`;
 };
 
 function useLoaded<T>(path: string | null, version: unknown): T | null {
@@ -52,8 +57,9 @@ function useLoaded<T>(path: string | null, version: unknown): T | null {
 }
 
 /** The most urgent lines are first, the rest open with one tap; a phone shows fewer. */
-const SHORT = window.matchMedia('(max-width: 760px)').matches ? 3 : 5;
-const SHOWN_REPORTS = 4;
+const PHONE = window.matchMedia('(max-width: 760px)').matches;
+const SHORT = PHONE ? 3 : 5;
+const SHOWN_REPORTS = PHONE ? 3 : 4;
 /** At this pace the material runs out within these days: time to order. */
 const SOON_DAYS = 3;
 
@@ -95,7 +101,7 @@ export function Attention({ plan, reviews: desk, onOpenDay, onPlan }: {
   if (before && missed.length) {
     lines.push({
       key: 'yesterday', tone: 'bad', title: `Не сдан отчёт за вчера: ${list(missed.map(d => DEPT_LABEL[d.dept]))}`,
-      why: missed.map(reason).join(' · '), details: { label: 'Кто ответственный', body: dayDetails(before) },
+      why: reasons(missed), details: { label: 'Кто ответственный', body: dayDetails(before) },
     });
   }
   const evening = new Date().getHours() >= EVENING;
@@ -103,7 +109,7 @@ export function Attention({ plan, reviews: desk, onOpenDay, onPlan }: {
   const todayLine: Line | null = now && notYet.length ? {
     key: 'today', tone: evening ? 'bad' : 'soft',
     title: evening ? `Не сдан отчёт за сегодня: ${list(notYet.map(d => DEPT_LABEL[d.dept]))}` : `Сегодня ещё не сдали отчёт: ${list(notYet.map(d => DEPT_LABEL[d.dept]))}`,
-    why: evening ? notYet.map(reason).join(' · ') : 'Обычно отчёт сдают в конце смены',
+    why: evening ? reasons(notYet) : 'Обычно отчёт сдают в конце смены',
     details: { label: 'Кто ответственный', body: dayDetails(now) },
   } : null;
   if (todayLine && evening) lines.push(todayLine);
@@ -150,7 +156,7 @@ export function Attention({ plan, reviews: desk, onOpenDay, onPlan }: {
     });
   }
   const waiting = desk.list ?? [];
-  const most = waiting.length ? 3 : SHORT; // the reports above take the room of the other lines
+  const most = waiting.length ? SHORT - (PHONE ? 1 : 2) : SHORT; // the reports above take the room of the other lines
   const urgent = lines.length + (desk.list ? waiting.length : queue);
   if (todayLine && !evening) lines.push(todayLine);
   const loading = reviews && (!now || !before);
@@ -194,7 +200,7 @@ export function Attention({ plan, reviews: desk, onOpenDay, onPlan }: {
             <li key={l.key}>
               <span className={`st-dot st-${l.tone}`} aria-hidden="true">{l.tone === 'soft' ? '…' : '!'}</span>
               <div className="att-text"><strong>{l.title}</strong><span>{l.why}</span></div>
-              {l.action?.href && <a className={`btn btn-small${l.action.primary ? ' btn-primary' : ''}`} href={l.action.href}>{l.action.label}</a>}
+              {l.action?.href && <a className="btn btn-small att-go" href={l.action.href} aria-label={`${l.action.label}: ${l.title}`}><span className="on-wide">{l.action.label}</span><Icon name="right" /></a>}
               {l.action?.run && <button type="button" className="btn btn-small" onClick={l.action.run}>{l.action.label}</button>}
               {l.details && <button type="button" className="btn btn-small" aria-expanded={expanded} onClick={toggle}>{expanded ? 'Свернуть' : l.details.label}</button>}
               {l.details && expanded && <div className="att-details">{l.details.body}</div>}

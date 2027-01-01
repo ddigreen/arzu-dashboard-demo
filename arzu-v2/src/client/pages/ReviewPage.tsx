@@ -96,10 +96,11 @@ export function ReviewPage() {
 export function RegistryPage() {
   const { me, today, dataVersion } = useSession();
   const depts = DEPTS.filter(d => canReadReports(me.grants, d));
-  const [from, setFrom] = useState(() => hashParam('status') === 'draft' ? '2000-01-01' : addDays(today, -29));
+  const asked = useState(() => (['draft', 'returned'] as const).find(s => s === hashParam('status')) ?? '')[0]; // a link to all unfinished reports
+  const [from, setFrom] = useState(asked ? '2000-01-01' : addDays(today, -29));
   const [to, setTo] = useState(today);
   const [dept, setDept] = useState<string>('');
-  const [status, setStatus] = useState<string>(() => hashParam('status') === 'draft' ? 'draft' : '');
+  const [status, setStatus] = useState<string>(asked);
   useEffect(() => { clearHashParams(); }, []);
   const [rows, setRows] = useState<ReportSummary[] | null>(null);
   const resumable = (r: ReportSummary) => r.status === 'draft' && r.dept !== 'accounting' && can(me.grants, 'enter', r.dept);

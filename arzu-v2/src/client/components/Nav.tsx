@@ -47,6 +47,8 @@ export function navFor(me: Me): NavItem[] {
   return items.length <= FEW ? items.map(i => (i.place === 'more' ? { ...i, place: 'main' as const } : i)) : items;
 }
 
+const SEARCH_KEYS = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl+K';
+
 type Badge = (route: Route) => number;
 const badgeTitle = (route: Route, n: number) => (route === 'review' ? `${n} на проверке` : route === 'report' ? `Требуют внимания: ${n}` : `${n} просят новый пароль`);
 
@@ -78,8 +80,9 @@ function MenuLinks({ items, current, badge }: { items: NavItem[]; current: Route
   ));
 }
 
-export function TopBar({ me, nav, current, title, badge, themeButton, onGuide, onLogout }: {
+export function TopBar({ me, nav, current, title, badge, themeButton, onSearch, onGuide, onLogout }: {
   me: Me; nav: NavItem[]; current: Route | undefined; title: string; badge: Badge; themeButton: ReactNode;
+  onSearch: () => void;
   /** Starts the step-by-step introduction. */
   onGuide: () => void; onLogout: () => void;
 }) {
@@ -113,6 +116,7 @@ export function TopBar({ me, nav, current, title, badge, themeButton, onGuide, o
           )}
         </nav>
         <div className="top-actions">
+          <button type="button" className="icon-button" data-guide="search" onClick={onSearch} aria-label="Поиск" title={`Поиск (${SEARCH_KEYS})`}><Icon name="search" /></button>
           <button type="button" className={`guide-launch${shown.length <= FEW ? ' guide-launch-wide' : ''}`} data-guide="guide-launch" onClick={onGuide}
             title="Пошаговое обучение" aria-label="Пошаговое обучение"><Icon name="help" /><span>Обучение</span></button>
           {themeButton}

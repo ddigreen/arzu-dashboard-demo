@@ -85,11 +85,11 @@ function base(dates: string[], tip: (i: number) => string[], axis: (v: number) =
     grid: { left: 52, right: compact ? 8 : 16, top: compact ? 12 : 28, bottom: 24 },
     xAxis: {
       type: 'category', data: dates.map(formatDateShort), axisTick: { show: false },
-      axisLine: { onZero: true, lineStyle: { color: COLORS.axis } }, axisLabel: { color: COLORS.muted, fontSize: 11, hideOverlap: true },
+      axisLine: { onZero: true, lineStyle: { color: COLORS.axis } }, axisLabel: { color: COLORS.muted, fontSize: 12, hideOverlap: true },
     },
     yAxis: {
       type: 'value', splitNumber: compact ? 3 : 5, name: compact ? undefined : unit, nameTextStyle: { color: COLORS.muted, align: 'right' },
-      splitLine: { lineStyle: { color: COLORS.grid } }, axisLabel: { color: COLORS.muted, fontSize: 11, formatter: axis },
+      splitLine: { lineStyle: { color: COLORS.grid } }, axisLabel: { color: COLORS.muted, fontSize: 12, formatter: axis },
     },
   };
 }

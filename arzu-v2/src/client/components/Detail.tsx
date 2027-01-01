@@ -1,10 +1,11 @@
 // The details shared by «Сводка» and the department pages: number cards, the tables behind the
 // numbers and the chart opened on the whole screen.
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { formatDateShort } from '../../shared/dates';
 import { formatCount, formatGramsAsKg, formatMgAsKg, formatTiyn } from '../../shared/numbers';
 import type { Metrics } from '../../shared/types';
 import { type ChartView, belowMin, type change, signedKg } from '../metricsView';
+import { useNarrow } from '../narrow';
 import { useTheme } from '../theme';
 import { Chart, tone } from './Chart';
 import { ItemThumb } from './ItemThumb';
@@ -84,7 +85,7 @@ export function ChartModal({ title, views, choice, onPick, onClose }: {
 // ---------------- tables ----------------
 
 /** A card with a table; with `fold` it can be closed, and the choice is remembered on this device. */
-function Block({ title, fold, children }: { title: string; fold?: string; children: ReactNode }) {
+function Block({ title, fold, phone, children }: { title: ReactNode; fold?: string; phone?: boolean; children: ReactNode }) {
   const key = `arzu-fold-${fold}`;
   const [open] = useState(() => {
     try { const saved = localStorage.getItem(key); if (saved) return saved === 'open'; } catch { /* private mode */ }
@@ -92,7 +93,7 @@ function Block({ title, fold, children }: { title: string; fold?: string; childr
   });
   if (!fold) return <section className="card"><div className="panel-head"><h2>{title}</h2></div>{children}</section>;
   return (
-    <details className="card fold" open={open} onToggle={e => {
+    <details className={`card fold${phone ? ' fold-phone' : ''}`} open={open} onToggle={e => {
       if (e.target !== e.currentTarget) return; // a list folded inside the table
       try { localStorage.setItem(key, e.currentTarget.open ? 'open' : 'closed'); } catch { /* private mode */ }
     }}>
@@ -100,6 +101,12 @@ function Block({ title, fold, children }: { title: string; fold?: string; childr
       {children}
     </details>
   );
+}
+
+/** On a phone the block is one line until it is opened; on a wide screen it is shown as it is. */
+export function PhoneFold({ name, title, hint, children }: { name: string; title: string; hint?: string; children: ReactNode }) {
+  if (!useNarrow()) return children;
+  return <Block phone fold={name} title={<span>{title}{hint && <span className="muted"> · {hint}</span>}</span>}>{children}</Block>;
 }
 
 export function SalesTable({ sales, fold, title = 'Продажи по товарам' }: { sales: NonNullable<Metrics['sales']>; fold?: string; title?: string }) {
@@ -129,7 +136,13 @@ export function SalesTable({ sales, fold, title = 'Продажи по това�
   );
 }
 
-export function StockTable({ w, to, fold }: { w: NonNullable<Metrics['warehouse']>; to: string; fold?: string }) {
+/** Brings the row a search result points at into view. */
+export function useFoundRow(found: string | null, ready: boolean) {
+  useEffect(() => { if (found && ready) document.querySelector('[data-found]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, [found, ready]);
+}
+
+export function StockTable({ w, to, fold, found = null }: { w: NonNullable<Metrics['warehouse']>; to: string; fold?: string; found?: string | null }) {
+  useFoundRow(found, true);
   if (!w.materials.length) return null;
   return (
     <Block title={`Остатки сырья на ${formatDateShort(to)}`} fold={fold}>
@@ -138,7 +151,7 @@ export function StockTable({ w, to, fold }: { w: NonNullable<Metrics['warehouse'
           <thead><tr><th>Материал</th><th className="num">Остаток</th><th className="num">Минимум</th><th>Примечание</th></tr></thead>
           <tbody>
             {[...w.materials].sort((a, b) => Number(belowMin(b)) - Number(belowMin(a))).map(m => (
-              <tr key={m.itemId}>
+              <tr key={m.itemId} data-found={m.itemId === found || undefined}>
                 <td>{m.label}</td>
                 <td className="num">{m.stockG !== null ? <strong>{formatGramsAsKg(m.stockG)}</strong> : m.lastKnownG !== null ? <span className="muted">{formatGramsAsKg(m.lastKnownG)}</span> : '—'}</td>
                 <td className="num">{m.minStockG !== null ? formatGramsAsKg(m.minStockG) : '—'}</td>

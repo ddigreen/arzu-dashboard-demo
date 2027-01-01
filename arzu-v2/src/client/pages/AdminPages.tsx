@@ -15,7 +15,7 @@ import { Banner, Empty, Field, Help, Modal, Segmented, Skeleton } from '../compo
 import {
   ROLE_OPTIONS, type RoleKind, SCOPES, grantsFor, has, roleLabel, roleOf, roleShort, scopeLabel,
 } from '../roles';
-import { clearHashParams, hashParam } from '../router';
+import { clearHashParams, hashParam, useLinkParams } from '../router';
 import { useSession } from '../session';
 
 // ---------------- catalog ----------------
@@ -31,6 +31,7 @@ export function CatalogPage() {
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Item | 'new' | null>(null);
+  useLinkParams('catalog', ['q', 'kind'], link => { setQuery(link.q ?? ''); setKind(link.kind === 'material' ? 'material' : 'finished'); });
 
   const load = useCallback(async () => {
     try { setItems(await api.get<Item[]>(`/items${manager ? '?archived=1' : ''}`)); setError(null); } catch (e) { setError(errorText(e)); }
