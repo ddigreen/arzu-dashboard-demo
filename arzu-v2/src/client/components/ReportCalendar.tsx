@@ -98,7 +98,7 @@ export function ReportCalendar({ calendar, depts, today, onOpen, selected = null
           const approved = row.days.filter(d => d.status === 'approved').length;
           return (
             <div className="cal-row" key={row.dept} role="group" aria-label={DEPT_LABEL[row.dept]}>
-              <span className="cal-dept">{DEPT_LABEL[row.dept]}</span>
+              <span className="cal-dept" data-dept={row.dept}>{DEPT_LABEL[row.dept]}</span>
               {dates.map((date, i) => {
                 const day = by.get(date);
                 const status: CellStatus = day?.status ?? 'missing';

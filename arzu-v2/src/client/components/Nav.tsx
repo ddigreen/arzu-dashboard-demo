@@ -26,6 +26,8 @@ const DEPT_NAV: Array<{ dept: Dept; route: Route; label: string; icon: IconName 
   { dept: 'sales', route: 'sales', label: 'Продажи', icon: 'cart' },
   { dept: 'finance', route: 'money', label: 'Деньги', icon: 'wallet' },
 ];
+/** The department a page belongs to: its links wear the department's colour. */
+export const sectionOf = (route: Route): Dept | undefined => DEPT_NAV.find(d => d.route === route)?.dept;
 const FEW = 5; // up to this many sections need no «Ещё»
 
 export function navFor(me: Me): NavItem[] {
@@ -74,7 +76,7 @@ function useDismiss(open: boolean, close: () => void) {
 
 function MenuLinks({ items, current, badge }: { items: NavItem[]; current: Route | undefined; badge: Badge }) {
   return items.map(n => (
-    <a key={n.route} href={`#/${n.route}`} className={`menu-link${n.route === current ? ' active' : ''}`} aria-current={n.route === current ? 'page' : undefined}>
+    <a key={n.route} data-dept={sectionOf(n.route)} href={`#/${n.route}`} className={`menu-link${n.route === current ? ' active' : ''}`} aria-current={n.route === current ? 'page' : undefined}>
       <Icon name={n.icon} /><span>{n.label}</span><Count route={n.route} badge={badge} />
     </a>
   ));
@@ -101,7 +103,7 @@ export function TopBar({ me, nav, current, title, badge, themeButton, onSearch, 
         <strong className="topbar-title">{title}</strong>
         <nav className={`top-tabs${shown.length > 6 ? ' top-tabs-many' : ''}`} aria-label="Разделы" data-guide="navigation">
           {shown.map(n => (
-            <a key={n.route} href={`#/${n.route}`} className={n.route === current ? 'active' : ''} aria-current={n.route === current ? 'page' : undefined}>
+            <a key={n.route} data-dept={sectionOf(n.route)} href={`#/${n.route}`} className={n.route === current ? 'active' : ''} aria-current={n.route === current ? 'page' : undefined}>
               <Icon name={n.icon} />{n.label}<Count route={n.route} badge={badge} />
             </a>
           ))}
@@ -181,7 +183,7 @@ export function BottomTabs({ nav, current, badge }: { nav: NavItem[]; current: R
         {tabs.map(t => ('group' in t
           ? opener('depts', 'Участки', 'factory', t.group)
           : (
-            <a key={t.route} href={`#/${t.route}`} className={t.route === current && !sheet ? 'active' : ''} aria-current={t.route === current ? 'page' : undefined}>
+            <a key={t.route} data-dept={sectionOf(t.route)} href={`#/${t.route}`} className={t.route === current && !sheet ? 'active' : ''} aria-current={t.route === current ? 'page' : undefined}>
               <Icon name={t.icon} /><span>{t.label}</span><Count route={t.route} badge={badge} />
             </a>
           )))}

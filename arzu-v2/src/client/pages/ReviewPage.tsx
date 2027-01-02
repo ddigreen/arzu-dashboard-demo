@@ -77,7 +77,7 @@ export function ReviewPage() {
           <li key={r.id} className={reviews.leaving.has(r.id) ? 'gone' : ''}>
             <button type="button" className="queue-item" onClick={() => reviews.open(r.id)}>
               <span className="queue-main">
-                <Icon name={DEPT_ICON[r.dept]} /><strong>{DEPT_LABEL[r.dept]}</strong> · {reportPeriod(r.dept, r.date)}
+                <span className="queue-icon" data-dept={r.dept}><Icon name={DEPT_ICON[r.dept]} /></span><strong>{DEPT_LABEL[r.dept]}</strong> · {reportPeriod(r.dept, r.date)}
                 {r.revisionNo > 1 && <span className="badge badge-correction">Исправление</span>}
               </span>
               <span className="queue-sum">{summaryText(r)}</span>

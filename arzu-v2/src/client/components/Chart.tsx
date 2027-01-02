@@ -8,18 +8,29 @@ import { type Theme, currentTheme, useTheme } from '../theme';
 echarts.use([BarChart, LineChart, DataZoomComponent, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 
 export const COLORS = {
-  blue: '#2f5fe0',
-  orange: '#f47230',
   graphite: '#1d2127',
   grid: '#eceef1',
   axis: '#c9cdd4',
   muted: '#6b7280',
 };
 
+/**
+ * Every section has one colour everywhere (the same values as in sections.css): `main` for its charts, `light`
+ * for the money or material that goes out. Checked to stay apart for colour-blind readers; green, yellow and red
+ * are not used here, they only say what state a report is in.
+ */
+export const SECTION = {
+  production: { main: '#2f5fe0', light: '#94b0f2' },
+  sales: { main: '#8f2f86', light: '#cf97c9' },
+  finance: { main: '#009e8e', light: '#6fc5bb' },
+  warehouse: { main: '#e4620c', light: '#f0a878' },
+};
+
 // Charts are drawn on a canvas, so CSS variables do not reach them: in the dark theme the same
 // palette is swapped for lighter equivalents here.
 const DARK: Record<string, string> = {
-  [COLORS.blue]: '#5b84f5', [COLORS.orange]: '#e76624',
+  [SECTION.production.main]: '#5b84f5', [SECTION.sales.main]: '#d03978', [SECTION.finance.main]: '#00b5a6', [SECTION.warehouse.main]: '#e76624',
+  [SECTION.production.light]: '#34497f', [SECTION.sales.light]: '#7a2c4d', [SECTION.finance.light]: '#1f6b64', [SECTION.warehouse.light]: '#8a4a24',
   [COLORS.graphite]: '#d5dbe4', [COLORS.grid]: '#232731', [COLORS.axis]: '#3a404b', [COLORS.muted]: '#969ca7',
 };
 

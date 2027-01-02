@@ -5,7 +5,7 @@ import { formatDateShort } from '../../shared/dates';
 import { formatTiyn, parseMoneyToTiyn, scaledToInput } from '../../shared/numbers';
 import type { Article, Cashflow, Counterparty, PnlMonth, Receivable } from '../../shared/types';
 import { api, errorText } from '../api';
-import { COLORS, Chart } from '../components/Chart';
+import { COLORS, Chart, SECTION } from '../components/Chart';
 import { useFoundRow } from '../components/Detail';
 import { monthTitle } from '../components/ReportView';
 import { Banner, Empty, Field, Help, Modal, Segmented, Skeleton } from '../components/ui';
@@ -48,9 +48,9 @@ function PnlTab() {
     xAxis: { type: 'category', data: rows.map(r => monthTitle(r.month)), axisLabel: { color: COLORS.muted } },
     yAxis: { type: 'value', splitLine: { lineStyle: { color: COLORS.grid } }, axisLabel: { color: COLORS.muted, formatter: axis } },
     series: [
-      { name: 'Выручка', type: 'bar', data: rows.map(r => r.revenueTiyn), itemStyle: { color: COLORS.blue, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 26,
+      { name: 'Выручка', type: 'bar', data: rows.map(r => r.revenueTiyn), itemStyle: { color: SECTION.sales.main, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 26,
         tooltip: { valueFormatter: (v: unknown) => tiyn(chartValue(v)) } },
-      { name: 'Расходы', type: 'bar', data: rows.map(r => r.expensesTiyn), itemStyle: { color: COLORS.orange, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 26,
+      { name: 'Расходы', type: 'bar', data: rows.map(r => r.expensesTiyn), itemStyle: { color: SECTION.finance.main, borderRadius: [3, 3, 0, 0] }, barMaxWidth: 26,
         tooltip: { valueFormatter: (v: unknown) => tiyn(chartValue(v)) } },
       { name: 'Прибыль', type: 'line', data: rows.map(r => r.profitTiyn), lineStyle: { color: COLORS.graphite, width: 3 }, itemStyle: { color: COLORS.graphite },
         connectNulls: false, tooltip: { valueFormatter: (v: unknown) => (chartValue(v) === null ? 'не подтверждена' : tiyn(chartValue(v))) } },
@@ -73,8 +73,8 @@ function PnlTab() {
       {!rows && !error && <Skeleton kind="list" />}
       {rows && option && <section className="card chart-card">
         <p className="keys pnl-keys">
-          <span><i className="key" style={{ background: 'var(--series-1)' }} />Выручка</span>
-          <span><i className="key" style={{ background: 'var(--series-2)' }} />Расходы</span>
+          <span><i className="key" style={{ background: 'var(--sales)' }} />Выручка</span>
+          <span><i className="key" style={{ background: 'var(--finance)' }} />Расходы</span>
           <span><i className="key key-solid" />Прибыль (после подтверждения месяца)</span>
         </p>
         <Chart option={option} label="Выручка, расходы и прибыль по месяцам" />

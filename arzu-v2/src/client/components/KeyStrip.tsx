@@ -44,6 +44,9 @@ export const stripSize = (grants: readonly Grant[]) => {
   return n < 2 ? 0 : n;
 };
 
+/** The section whose colour a figure wears; customers' debts belong to accounting, which has none. */
+const SECTION_OF: Partial<Record<string, Dept>> = { made: 'production', revenue: 'sales', money: 'finance' };
+
 export function KeyStrip({ p, s, f, prev, range, at, item, none }: {
   /** Output and sales of the chosen product, or all of them. */
   p: ProductionMetrics | null; s: SalesMetrics | null; f: FinanceMetrics | null;
@@ -156,7 +159,7 @@ export function KeyStrip({ p, s, f, prev, range, at, item, none }: {
     <section className="key-strip" aria-label="Главные цифры">
       <div className="strip" style={{ ['--n' as string]: figures.length }}>
         {figures.map(x => (
-          <button key={x.key} type="button" className={`strip-item${x.off ? ' strip-off' : ''}`} aria-expanded={open === x.key} aria-controls={`${id}-more`} onClick={() => setOpen(o => (o === x.key ? null : x.key))}>
+          <button key={x.key} data-dept={SECTION_OF[x.key]} type="button" className={`strip-item${x.off ? ' strip-off' : ''}`} aria-expanded={open === x.key} aria-controls={`${id}-more`} onClick={() => setOpen(o => (o === x.key ? null : x.key))}>
             <span className="strip-label">{x.label}<Icon name="chevron" /></span>
             <strong className={x.value === null ? 'strip-none' : ''}>{x.value === null ? (x.sub === 'загружаем…' ? '…' : 'нет данных') : <Rolling value={x.value} format={x.format} />}</strong>
             <span className="strip-sub">{x.sub}</span>

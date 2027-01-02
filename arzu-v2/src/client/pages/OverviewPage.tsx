@@ -81,7 +81,7 @@ function DeptPanel({ dept, icon, title, head, views, extra, none, dates, coverag
   };
 
   return (
-    <article className={`card panel${off ? ' panel-off' : ''}`}>
+    <article data-dept={dept} className={`card panel${off ? ' panel-off' : ''}`}>
       <div className="panel-head">
         <Icon name={icon} /><h2>{title}{when && <span className="muted">{when}</span>}</h2>
         {off ? <span className="muted small">по одному товару не считается</span>
@@ -377,7 +377,7 @@ export function OverviewPage() {
       {cur && (
         <>
           <p className="period-note muted small">{day ? `Показатели за ${formatDayTitle(day).toLowerCase()}` : `Показатели за ${rangeTitle(range)}`}{item ? ` · ${item.label}` : ''} · только подтверждённые отчёты</p>
-          <div className="panels" data-guide="overview-metrics">
+          <div className="panels" data-dept={one?.[0]} data-guide="overview-metrics">
             {one && <Segmented label="Какой график показать" value={one[0]} onChange={setShownDept} options={SWITCH.filter(([d]) => panels.some(x => x[0] === d)).map(([value, label]) => ({ value, label }))} />}
             {one ? one[1] : panels.map(x => x[1])}
           </div>

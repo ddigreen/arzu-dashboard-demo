@@ -10,7 +10,7 @@ import { roundTiyn } from '../format';
 import { useSession } from '../session';
 import { Icon, type IconName } from './Icon';
 import { ItemThumb } from './ItemThumb';
-import type { NavItem } from './Nav';
+import { type NavItem, sectionOf } from './Nav';
 import { itemLabel } from './ProductionForm';
 import { DayDialog, reportPeriod, summaryOf } from './ReportView';
 import { Modal, StatusBadge } from './ui';
@@ -61,10 +61,10 @@ export function SearchDialog({ nav, onClose }: { nav: NavItem[]; onClose: () => 
       const list = rows.filter((r): r is Found => r !== null).sort((a, b) => a.rank - b.rank);
       return { title, rows: list.slice(0, most), more: Math.max(0, list.length - most) };
     };
-    const icon = (name: IconName) => <span className="found-icon"><Icon name={name} /></span>;
+    const icon = (name: IconName, dept?: Dept) => <span className="found-icon" data-dept={dept}><Icon name={name} /></span>;
     const sections = nav.map(n => {
       const rank = q ? fits(q, n.label) : 1;
-      return rank === null ? null : { key: n.route, rank, icon: icon(n.icon), title: n.label, sub: null, go: open(`#/${n.route}`) };
+      return rank === null ? null : { key: n.route, rank, icon: icon(n.icon, sectionOf(n.route)), title: n.label, sub: null, go: open(`#/${n.route}`) };
     });
     if (!q) return [pick('Разделы', sections, sections.length)];
 
@@ -89,7 +89,7 @@ export function SearchDialog({ nav, onClose }: { nav: NavItem[]; onClose: () => 
         const rank = words ? fits(words, `${DEPT_LABEL[r.dept]} отчет ${day} ${r.submittedByName ?? ''}`) : 0;
         if (rank === null) return null;
         return {
-          key: r.id, rank: 0, icon: icon(DEPT_ICON[r.dept]), title: `${DEPT_LABEL[r.dept]}, ${r.dept === 'accounting' ? day : formatDateShort(r.date)}`,
+          key: r.id, rank: 0, icon: icon(DEPT_ICON[r.dept], r.dept), title: `${DEPT_LABEL[r.dept]}, ${r.dept === 'accounting' ? day : formatDateShort(r.date)}`,
           sub: <><StatusBadge status={r.status} /> {summaryOf(r)}</>, go: () => setReport({ dept: r.dept, date: r.date }),
         };
       });

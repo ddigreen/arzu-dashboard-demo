@@ -176,7 +176,7 @@ export function Attention({ plan, reviews: desk, onOpenDay, onPlan }: {
             return (
               <li key={r.id} className={desk.leaving.has(r.id) ? 'gone' : ''}><div><div className="att-report">
                 <button type="button" className="att-open" onClick={() => desk.open(r.id)}>
-                  <span className="att-icon"><Icon name={DEPT_ICON[r.dept]} /></span>
+                  <span className="att-icon" data-dept={r.dept}><Icon name={DEPT_ICON[r.dept]} /></span>
                   <span className="att-text"><strong>{name}{r.revisionNo > 1 && ' · исправление'}</strong><span className={`flag flag-${verdict.tone}`}>{verdict.text}</span></span>
                 </button>
                 {/* One tap only when every number is as usual; anything else is worth opening. */}

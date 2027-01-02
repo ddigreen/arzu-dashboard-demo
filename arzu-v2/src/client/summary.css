@@ -45,7 +45,7 @@
 /* report calendar */
 .cal-wrap { display: grid; gap: 0.75rem; margin-top: 0.8rem; }
 .cal { display: grid; gap: 8px; }
-.cal-row { display: grid; grid-template-columns: 112px repeat(var(--cells), minmax(0, 1fr)) 46px; gap: 3px; align-items: center; }
+.cal-row { display: grid; grid-template-columns: 126px repeat(var(--cells), minmax(0, 1fr)) 46px; gap: 3px; align-items: center; }
 .cal-dept { font-size: var(--fs-14); font-weight: 600; color: var(--ink-2); padding-right: 0.3rem; }
 .cal-n { font-size: var(--fs-13); color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 .cell { display: block; height: 30px; min-width: 0; padding: 0; border: 0; border-radius: 4px; background: none; }
@@ -123,7 +123,7 @@ button.cell:hover, button.cell:focus-visible { outline: 2px solid var(--ink); ou
 .plan-line-fact { display: flex; justify-content: space-between; font-size: var(--fs-13); color: var(--muted); }
 .plan-line-fact strong { color: var(--ink); }
 .meter { height: 8px; border-radius: 999px; background: var(--blue-50); overflow: hidden; }
-.meter i { display: block; height: 100%; border-radius: 999px; background: var(--series-1); }
+.meter i { display: block; height: 100%; border-radius: 999px; background: var(--production); }
 .plan-total-row { display: flex; justify-content: space-between; gap: 0.6rem; border-top: 1px solid var(--line); padding-top: 0.75rem; font-size: var(--fs-14); color: var(--muted); }
 .plan-total-row strong { color: var(--ink); }
 .plan-more { justify-self: start; font-size: var(--fs-14); }

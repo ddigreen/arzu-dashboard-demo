@@ -22,8 +22,6 @@
   --violet-50: #f1ecff;
   --violet-ink: #5b3fc4;
   /* chart series: blue is always the first (made, received, came in), orange the second (spent, issued) */
-  --series-1: #2f5fe0;
-  --series-2: #f47230;
   /* states: always shown with a word or a sign, never by colour alone */
   --good: #0aac23;
   --good-50: #e9f7ec;
@@ -87,8 +85,6 @@
   --violet: #9b82f0;
   --violet-50: #2a2342;
   --violet-ink: #c5b5ff;
-  --series-1: #5b84f5;
-  --series-2: #e76624;
   --good-50: #15291a;
   --good-ink: #53c556;
   --good-line: #24502c;
@@ -268,8 +264,8 @@ input[type='checkbox'] { width: 1.2rem; height: 1.2rem; min-height: 0; accent-co
 .diff-warn { color: var(--red-ink); }
 .kpi-alert { color: var(--red); font-weight: 600; font-size: var(--fs-14); }
 .line-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.75rem; }
-.op-in { border-left: 4px solid var(--blue); }
-.op-out { border-left: 4px solid var(--series-2); }
+.op-in { border-left: 4px solid var(--finance); }
+.op-out { border-left: 4px solid var(--finance-light); }
 .op-transfer { border-left: 4px solid var(--neutral-400); }
 .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.5rem 1rem; padding: 0.85rem 1rem; background: var(--blue-50); border-radius: var(--radius); }
 .summary > div { display: grid; }

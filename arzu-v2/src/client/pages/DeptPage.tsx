@@ -108,7 +108,7 @@ function BigChart({ views, dates, onOpen }: { views: ChartView[]; dates: string[
   const view = choice.view!;
   const option = useMemo(() => view.option(choice.hidden, false), [view, choice.hidden]);
   return (
-    <section className="card">
+    <section className="card card-dept">
       <div className="panel-head chart-head">
         <ViewSwitch views={views} choice={choice} />
         <button type="button" className="icon-button" onClick={() => setFull(true)} aria-label="Развернуть график" title="Развернуть график"><Icon name="expand" /></button>
@@ -191,7 +191,7 @@ export function DeptPage({ dept }: { dept: PageDept }) {
   const empty = block?.coverage.approved === 0;
 
   return (
-    <div className="page">
+    <div className="page" data-dept={dept}>
       <header className="page-head">
         <div>
           <p className="eyebrow">{rangeTitle(range)}</p>

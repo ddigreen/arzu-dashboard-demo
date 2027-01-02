@@ -185,6 +185,10 @@
   .bar-wide { display: none; }
 }
 @media (max-width: 520px) {
+  /* Three names of different length in one row: each takes the room its own word needs. */
+  .add-ops { grid-template-columns: repeat(3, auto); gap: 0.4rem; }
+  .add-ops .add-line { min-width: 0; padding-inline: 0.3rem; gap: 0.25rem; font-size: var(--fs-14); white-space: nowrap; }
+  .add-ops .add-line .icon { width: 16px; height: 16px; flex: none; }
   .pair-row { grid-template-columns: minmax(0, 1fr); }
   .qty-row > .field { flex: 1 1 auto; }
   .op-head > .op-sign { display: none; }
@@ -193,6 +197,7 @@
   .action-bar .btn .icon { display: none; }
 }
 @media (max-width: 360px) {
+  .add-ops .add-line .icon { display: none; }
   .bar-totals { min-width: 92px; }
   .action-bar .btn-primary { font-size: var(--fs-14); }
   .fact-row { grid-template-columns: minmax(0, 1fr); }
