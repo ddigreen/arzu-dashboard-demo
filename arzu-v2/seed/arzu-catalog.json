@@ -1,0 +1,285 @@
+{
+  "source": "Каталог продукции на официальном сайте https://arzu.com.kz/products/ (ТОО «Та-Мак»), прочитан 8 декабря 2026. Мука там указана одной позицией с фасовками 50/25/10/5/2 кг — здесь каждая фасовка отдельной позицией, чтобы вес считался точно.",
+  "photos": "Фото — с того же сайта, уменьшены до 400 px (JPEG). Хранятся в seed/arzu-photos/ и в git не попадают.",
+  "items": [
+    {
+      "key": "zhaima-300",
+      "name": "Arzu Жайма",
+      "variant": "300 г",
+      "grams": 300,
+      "group": "Жайма",
+      "photo": "zhaima-300.jpg",
+      "page": "https://arzu.com.kz/products/zhaima-300/"
+    },
+    {
+      "key": "classic-900",
+      "name": "Arzu Classic",
+      "variant": "900 г",
+      "grams": 900,
+      "group": "Жайма",
+      "photo": "classic-900.jpg",
+      "page": "https://arzu.com.kz/products/classic-900/"
+    },
+    {
+      "key": "premium-980",
+      "name": "Arzu Premium",
+      "variant": "980 г",
+      "grams": 980,
+      "group": "Жайма",
+      "photo": "premium-980.jpg",
+      "page": "https://arzu.com.kz/products/premium-980/"
+    },
+    {
+      "key": "zhaima-3kg",
+      "name": "Arzu Жайма Опт",
+      "variant": "3 кг",
+      "grams": 3000,
+      "group": "Жайма",
+      "photo": "zhaima-3kg.jpg",
+      "page": "https://arzu.com.kz/products/zhaima-3kg/"
+    },
+    {
+      "key": "astau-980",
+      "name": "Астау",
+      "variant": "980 г",
+      "grams": 980,
+      "group": "Жайма",
+      "photo": "astau-980.jpg",
+      "page": "https://arzu.com.kz/products/astau-980/"
+    },
+    {
+      "key": "astau-1800",
+      "name": "Астау Семейная",
+      "variant": "1,8 кг",
+      "grams": 1800,
+      "group": "Жайма",
+      "photo": "astau-1800.jpg",
+      "page": "https://arzu.com.kz/products/astau-1800/"
+    },
+    {
+      "key": "sochni-300",
+      "name": "ARZU Сочни",
+      "variant": "300 г",
+      "grams": 300,
+      "group": "Жайма",
+      "photo": "sochni-300.jpg",
+      "page": "https://arzu.com.kz/products/sochni-300/"
+    },
+    {
+      "key": "sochni-tomato-300",
+      "name": "Арзу Сочни с томатом",
+      "variant": "300 г",
+      "grams": 300,
+      "group": "Жайма",
+      "photo": "sochni-tomato-300.jpg",
+      "page": "https://arzu.com.kz/products/sochni-tomato-300/"
+    },
+    {
+      "key": "lagman-300",
+      "name": "ARZU Лапша для лагмана",
+      "variant": "300 г",
+      "grams": 300,
+      "group": "Лапша",
+      "photo": "lagman-300.jpg",
+      "page": "https://arzu.com.kz/products/lagman-300/"
+    },
+    {
+      "key": "lagman-tomato-300",
+      "name": "Арзу Лапша для лагмана с томатом",
+      "variant": "300 г",
+      "grams": 300,
+      "group": "Лапша",
+      "photo": "lagman-tomato-300.jpg",
+      "page": "https://arzu.com.kz/products/lagman-tomato-300/"
+    },
+    {
+      "key": "tagliatelle-tomato-300",
+      "name": "Арзу Тальятелле с томатом",
+      "variant": "300 г",
+      "grams": 300,
+      "group": "Лапша",
+      "photo": "tagliatelle-tomato.jpg",
+      "page": "https://arzu.com.kz/products/tagliatelle-tomato-300/"
+    },
+    {
+      "key": "manpar-300",
+      "name": "Арзу Манпар с томатом",
+      "variant": "300 г",
+      "grams": 300,
+      "group": "Лапша",
+      "photo": "manpar-tomato-300.jpg",
+      "page": "https://arzu.com.kz/products/manpar-300/"
+    },
+    {
+      "key": "tagliatelle-300",
+      "name": "Арзу Тальятелле",
+      "variant": "300 г",
+      "grams": 300,
+      "group": "Лапша",
+      "photo": "tagliatelle.jpg",
+      "page": "https://arzu.com.kz/products/tagliatelle-300/"
+    },
+    {
+      "key": "spiral-400",
+      "name": "Арзу Спираль",
+      "variant": "400 г",
+      "grams": 400,
+      "group": "Макароны",
+      "photo": "spiral-400.jpg",
+      "page": "https://arzu.com.kz/products/spiral-400/"
+    },
+    {
+      "key": "penne-400",
+      "name": "Арзу Перья",
+      "variant": "400 г",
+      "grams": 400,
+      "group": "Макароны",
+      "photo": "penne-400.jpg",
+      "page": "https://arzu.com.kz/products/penne-400/"
+    },
+    {
+      "key": "horns-6-400",
+      "name": "Арзу Рожки №6",
+      "variant": "400 г",
+      "grams": 400,
+      "group": "Макароны",
+      "photo": "horns-6-400.jpg",
+      "page": "https://arzu.com.kz/products/horns-6-400/"
+    },
+    {
+      "key": "horns-8-400",
+      "name": "Арзу Рожки №8",
+      "variant": "400 г",
+      "grams": 400,
+      "group": "Макароны",
+      "photo": "horns-8-400.jpg",
+      "page": "https://arzu.com.kz/products/horns-8-400/"
+    },
+    {
+      "key": "shells-400",
+      "name": "Арзу Ракушки",
+      "variant": "400 г",
+      "grams": 400,
+      "group": "Макароны",
+      "photo": "shells-400.jpg",
+      "page": "https://arzu.com.kz/products/shells-400/"
+    },
+    {
+      "key": "vermicelli-400",
+      "name": "Арзу Вермишель",
+      "variant": "400 г",
+      "grams": 400,
+      "group": "Макароны",
+      "photo": "vermicelli-400.jpg",
+      "page": "https://arzu.com.kz/products/vermicelli-400/"
+    },
+    {
+      "key": "vermicelli-2kg",
+      "name": "Арзу Вермишель, итальянская технология",
+      "variant": "2 кг",
+      "grams": 2000,
+      "group": "Макароны",
+      "photo": "vermicelli-2kg.jpg",
+      "page": "https://arzu.com.kz/products/vermicelli-2kg/"
+    },
+    {
+      "key": "horns-2kg",
+      "name": "Арзу Рожки, итальянская технология",
+      "variant": "2 кг",
+      "grams": 2000,
+      "group": "Макароны",
+      "photo": "horns-2kg.jpg",
+      "page": "https://arzu.com.kz/products/horns-2kg/"
+    },
+    {
+      "key": "flour-premium-50kg",
+      "name": "Арзу Мука Высший Сорт",
+      "variant": "50 кг",
+      "grams": 50000,
+      "group": "Мука",
+      "photo": "flour-premium-2kg.jpg",
+      "page": "https://arzu.com.kz/products/flour-premium/"
+    },
+    {
+      "key": "flour-premium-25kg",
+      "name": "Арзу Мука Высший Сорт",
+      "variant": "25 кг",
+      "grams": 25000,
+      "group": "Мука",
+      "photo": "flour-premium-2kg.jpg",
+      "page": "https://arzu.com.kz/products/flour-premium/"
+    },
+    {
+      "key": "flour-premium-10kg",
+      "name": "Арзу Мука Высший Сорт",
+      "variant": "10 кг",
+      "grams": 10000,
+      "group": "Мука",
+      "photo": "flour-premium-2kg.jpg",
+      "page": "https://arzu.com.kz/products/flour-premium/"
+    },
+    {
+      "key": "flour-premium-5kg",
+      "name": "Арзу Мука Высший Сорт",
+      "variant": "5 кг",
+      "grams": 5000,
+      "group": "Мука",
+      "photo": "flour-premium-2kg.jpg",
+      "page": "https://arzu.com.kz/products/flour-premium/"
+    },
+    {
+      "key": "flour-premium-2kg",
+      "name": "Арзу Мука Высший Сорт",
+      "variant": "2 кг",
+      "grams": 2000,
+      "group": "Мука",
+      "photo": "flour-premium-2kg.jpg",
+      "page": "https://arzu.com.kz/products/flour-premium/"
+    },
+    {
+      "key": "flour-first-50kg",
+      "name": "Арзу Мука Первый Сорт",
+      "variant": "50 кг",
+      "grams": 50000,
+      "group": "Мука",
+      "photo": "flour-first-2kg.jpg",
+      "page": "https://arzu.com.kz/products/flour-first/"
+    },
+    {
+      "key": "flour-first-25kg",
+      "name": "Арзу Мука Первый Сорт",
+      "variant": "25 кг",
+      "grams": 25000,
+      "group": "Мука",
+      "photo": "flour-first-2kg.jpg",
+      "page": "https://arzu.com.kz/products/flour-first/"
+    },
+    {
+      "key": "flour-first-10kg",
+      "name": "Арзу Мука Первый Сорт",
+      "variant": "10 кг",
+      "grams": 10000,
+      "group": "Мука",
+      "photo": "flour-first-2kg.jpg",
+      "page": "https://arzu.com.kz/products/flour-first/"
+    },
+    {
+      "key": "flour-first-5kg",
+      "name": "Арзу Мука Первый Сорт",
+      "variant": "5 кг",
+      "grams": 5000,
+      "group": "Мука",
+      "photo": "flour-first-2kg.jpg",
+      "page": "https://arzu.com.kz/products/flour-first/"
+    },
+    {
+      "key": "flour-first-2kg",
+      "name": "Арзу Мука Первый Сорт",
+      "variant": "2 кг",
+      "grams": 2000,
+      "group": "Мука",
+      "photo": "flour-first-2kg.jpg",
+      "page": "https://arzu.com.kz/products/flour-first/"
+    }
+  ]
+}

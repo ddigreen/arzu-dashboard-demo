@@ -1,0 +1,26 @@
+/* Phones and touch screens: everything that is pressed is at least 44px high. Loaded last, so that it
+   wins over the sizes meant for a mouse. Links inside a sentence keep the height of their line. */
+@media (max-width: 760px), (pointer: coarse) {
+  .btn, .btn-small, .att-report .btn-small, .page-summary .panel-head .btn-primary,
+  .segmented button, .panel-tools .segmented button, .tabs button, .top-tabs > a,
+  .icon-button, .guide-launch, .key-toggle, .legend-item, .chips button, .return-box .chips button,
+  .panel-link, .panel-head > a, .att-more, .att-rest, .plan-more, .link-button, .link-button.small, .menu-link,
+  .stat-note > a, .planned-all, .period-quick .link-button, .review-meta .link-button, .guide-progress button,
+  .no-activity, .modal-close, .toast button, .fold > summary, .history summary, .tasks-panel summary,
+  input:not([type='checkbox']):not([type='radio']):not([type='file']), select { min-height: 44px; }
+  .icon-button, .guide-launch, .modal-close, .att-go, .row-edit { min-width: 44px; }
+  .row-edit { min-height: 44px; }
+  .panel-link, .panel-head > a, .stat-note > a, .topbar .wordmark, .att-rest { display: inline-flex; align-items: center; gap: 0.3rem; }
+  .panel-head > a, .panel-link { margin-block: -6px; }
+  .stat-note > a { margin-block: -6px -10px; }
+  .topbar .wordmark { min-height: 44px; }
+  .top-avatar { min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
+  .fold > summary { display: flex; align-items: center; margin-block: -0.6rem; }
+  .fold[open] > summary { margin-bottom: 0.2rem; }
+  .fold > summary::after { content: ''; width: 9px; height: 9px; margin: -4px 4px 0 auto; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); flex: none; transition: transform 0.25s; }
+  .fold[open] > summary::after { transform: rotate(225deg); margin-top: 4px; }
+  /* Small signs keep their look and get a larger place to press. */
+  .help-toggle { position: relative; }
+  .help-toggle::after { content: ''; position: absolute; inset: 50% auto auto 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
+  .table-cards td .link-button { min-height: 32px; }
+}

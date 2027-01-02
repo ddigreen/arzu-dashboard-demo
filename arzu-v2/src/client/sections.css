@@ -1,0 +1,45 @@
+/* One colour per section: menu, icons, cards and charts (the chart values are in components/Chart.tsx).
+   Green, yellow and red stay with the state of a report. `ink` is for text on `50`, `line` for borders. */
+:root {
+  --production: #2f5fe0; --production-50: #eef2ff; --production-line: #cfdcff; --production-ink: #2149b8;
+  --sales: #8f2f86; --sales-50: #f9eef8; --sales-line: #e6c9e3; --sales-ink: #7a2472;
+  --finance: #009e8e; --finance-50: #e6f6f4; --finance-line: #b5e0da; --finance-ink: #00695f; --finance-light: #6fc5bb;
+  --warehouse: #e4620c; --warehouse-50: #fef1e8; --warehouse-line: #f8d0b4; --warehouse-ink: #a84300;
+}
+:root[data-theme='dark'] {
+  --production: #5b84f5; --production-50: #1c2540; --production-line: #2c3d66; --production-ink: #a9c0ff;
+  --sales: #d03978; --sales-50: #351a28; --sales-line: #632c46; --sales-ink: #f59cc0;
+  --finance: #00b5a6; --finance-50: #10302d; --finance-line: #1c5650; --finance-ink: #6fdcd1; --finance-light: #1f6b64;
+  --warehouse: #e76624; --warehouse-50: #351f13; --warehouse-line: #673a20; --warehouse-ink: #ffb187;
+}
+[data-dept='production'] { --dept: var(--production); --dept-50: var(--production-50); --dept-line: var(--production-line); --dept-ink: var(--production-ink); }
+[data-dept='sales'] { --dept: var(--sales); --dept-50: var(--sales-50); --dept-line: var(--sales-line); --dept-ink: var(--sales-ink); }
+[data-dept='finance'] { --dept: var(--finance); --dept-50: var(--finance-50); --dept-line: var(--finance-line); --dept-ink: var(--finance-ink); }
+[data-dept='warehouse'] { --dept: var(--warehouse); --dept-50: var(--warehouse-50); --dept-line: var(--warehouse-line); --dept-ink: var(--warehouse-ink); }
+[data-dept='accounting'] { --dept: var(--neutral-400); --dept-50: var(--sunken); --dept-line: var(--neutral-line); --dept-ink: var(--ink-2); }
+
+/* Icons of reports and search results. */
+.att-icon[data-dept], .found-icon[data-dept], .queue-icon[data-dept] { background: var(--dept-50); color: var(--dept-ink); }
+.queue-main .queue-icon .icon { color: inherit; }
+.queue-icon { display: inline-grid; place-items: center; width: 30px; height: 30px; margin-right: 0.15rem; border-radius: 9px; vertical-align: middle; }
+
+/* Four key figures. */
+.strip-item { box-shadow: inset 0 3px 0 var(--neutral-400); }
+.strip-item[data-dept] { background: var(--dept-50); box-shadow: inset 0 3px 0 var(--dept); }
+.strip-item[data-dept] > strong:not(.strip-none), .strip-item[data-dept] .strip-label { color: var(--dept-ink); }
+.strip-item[data-dept][aria-expanded='true'] { box-shadow: inset 0 3px 0 var(--dept), inset 0 0 0 2px var(--dept); }
+
+/* Panels with a chart, on the main page and on the section's own page. */
+.panel[data-dept], [data-dept] .card-dept { border-color: var(--dept-line); background: linear-gradient(var(--dept-50), var(--card) 130px); }
+.panel[data-dept] > .panel-head > .icon { box-sizing: content-box; padding: 7px; border-radius: 10px; background: var(--dept-50); color: var(--dept-ink); }
+.panel[data-dept] > .panel-head h2, .panel[data-dept] > .panel-head > a, .panel[data-dept] .panel-link { color: var(--dept-ink); }
+.panels[data-dept] > .segmented button.active { color: var(--dept-ink); box-shadow: inset 0 -3px 0 var(--dept); }
+
+/* A dot before the section's name: the cells of the calendar keep the colours of their state. */
+.cal-dept[data-dept]::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 0.4rem; border-radius: 50%; background: var(--dept); vertical-align: 0.06em; }
+
+/* Menu. */
+.top-tabs > a[data-dept] .icon, .menu-link[data-dept] .icon { color: var(--dept); }
+.top-tabs > a[data-dept].active { border-bottom-color: var(--dept); }
+.menu-link[data-dept].active { background: var(--dept-50); color: var(--dept-ink); }
+.bottom-tabs > a[data-dept].active { color: var(--dept-ink); }
